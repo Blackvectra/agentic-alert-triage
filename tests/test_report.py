@@ -680,3 +680,30 @@ def test_the_summary_names_the_gpu(tmp_path, gpus, line):
     _write_gpu_run(tmp_path, "AUTH-001", gpus)
     report.write_report(tmp_path)
     assert line in (tmp_path / "report" / "summary.md").read_text()
+
+
+# --- The command line: python -m triage.report <run folder> ---
+
+
+def test_report_help_prints_the_usage_instead_of_crashing(capsys):
+    with pytest.raises(SystemExit) as err:
+        report.main(["--help"])
+    assert err.value.code == 0 and "runs/<run-folder>" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("setup, says", [
+    (lambda d: None, "no folder at"),
+    (lambda d: d.mkdir(), "no scores.jsonl in"),
+    (lambda d: (d.mkdir(), (d / "scores.jsonl").write_text("")), "no scored runs"),   # one line, no traceback
+])
+def test_report_names_what_is_missing_in_one_line(tmp_path, setup, says):
+    setup(tmp_path / "run")
+    with pytest.raises(SystemExit) as err:
+        report.main([str(tmp_path / "run")])
+    assert says in str(err.value) and "Traceback" not in str(err.value)
+
+
+def test_report_command_writes_the_report_and_says_where(tmp_path, capsys):
+    _write_gpu_run(tmp_path, "AUTH-001", ["NVIDIA A100-SXM4-40GB"] * 3)
+    report.main([str(tmp_path)])
+    assert capsys.readouterr().out.strip() == f"report written to {tmp_path / 'report'}"

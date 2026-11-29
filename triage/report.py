@@ -8,9 +8,9 @@ score.py; this module adds no judgement of its own.
 """
 from __future__ import annotations
 
+import argparse
 import math
 import random
-import sys
 from collections import Counter
 from pathlib import Path
 
@@ -816,7 +816,21 @@ def write_report(run_dir) -> Path:
     return out
 
 
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(prog="python -m triage.report",
+                                 description="Write the per-config tables and plots for one run folder.")
+    ap.add_argument("run_folder", help="the folder triage.run wrote, such as runs/<run-folder>")
+    run_dir = Path(ap.parse_args(argv).run_folder)
+    if not run_dir.is_dir():
+        raise SystemExit(f"no folder at {run_dir}: give the folder triage.run wrote")
+    if not (run_dir / "scores.jsonl").is_file():
+        raise SystemExit(f"no scores.jsonl in {run_dir}: give the folder triage.run wrote")
+    try:
+        out = write_report(run_dir)
+    except ValueError as e:  # no scored runs, or a held-out folder from two GPUs
+        raise SystemExit(str(e)) from None
+    print(f"report written to {out}")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: python -m triage.report runs/<run-folder>")
-    print(f"report written to {write_report(sys.argv[1])}")
+    main()
