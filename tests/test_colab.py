@@ -84,20 +84,13 @@ def test_code_from_github_records_its_commit_like_the_zip_does(tmp_path):
     assert recorded == head
 
 
-def test_saving_a_run_to_drive_never_overwrites_an_earlier_save(tmp_path):
-    # Two dev runs of the same configs share a folder name, and a new Colab session starts
-    # with an empty disk: copying over the old Drive folder would replace dev run 1's logs.
-    from triage.colab import save_run_copy
+def test_the_run_folder_is_named_by_run_model_configs_and_commit():
+    # The commit is in the name: rerunning the same code resumes its folder on Drive,
+    # and new code starts a new folder, so runs of two versions of the code never mix.
+    from triage.colab import run_folder_name
 
-    drive = tmp_path / "drive" / "ee672_runs"
-    run = tmp_path / "runs" / "dev_ollama-qwen3-32b_BC3C4"
-    run.mkdir(parents=True)
-    (run / "logs.jsonl").write_text("dev run 1")
-    first = save_run_copy(run, drive)
-    (run / "logs.jsonl").write_text("dev run 2")
-    second = save_run_copy(run, drive)
-
-    assert first == drive / "dev_ollama-qwen3-32b_BC3C4"
-    assert second == drive / "dev_ollama-qwen3-32b_BC3C4_2"
-    assert (first / "logs.jsonl").read_text() == "dev run 1"
-    assert (second / "logs.jsonl").read_text() == "dev run 2"
+    commit = "733b41b" + "0" * 33
+    assert run_folder_name("dev", "ollama:qwen3:32b", ("B", "C3", "C4"), commit) == "dev_ollama-qwen3-32b_BC3C4_733b41b"
+    assert run_folder_name("heldout", "ollama:qwen3:32b", ("A", "B", "C"), commit) == "heldout_ollama-qwen3-32b_733b41b"
+    assert run_folder_name("dry-run", "scripted-demo", ("B",), commit + "-dirty") == "dry-run_scripted-demo_B_733b41b-dirty"
+    assert run_folder_name("dev", "scripted-demo", ("A", "B", "C"), "unknown") == "dev_scripted-demo_unknown"
