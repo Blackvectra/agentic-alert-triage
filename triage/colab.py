@@ -42,19 +42,14 @@ def copy_clone_over_project(clone_dir, project_dir) -> str:
     return commit
 
 
-def save_run_copy(run_dir, drive_dir) -> Path:
-    """Copy a run folder into drive_dir and return where it went. Never overwrites.
+def run_folder_name(run: str, model: str, configs, commit: str) -> str:
+    """The run folder's name: the run, the model, the configs and the code's commit.
 
-    Two runs with the same settings (two dev runs of the same configs, say) get the same folder
-    name, and a new Colab session starts with an empty disk, so copying over the old folder
-    would replace the earlier run's logs. A name already taken gets _2, _3, ... instead.
+    With the commit in the name, rerunning the same code resumes the same folder (on Drive,
+    after a disconnect), and new code starts a new folder, so runs of two versions of the
+    code never share one. A,B,C, the main experiment, adds no configs part.
     """
-    import shutil
-
-    run_dir, drive_dir = Path(run_dir), Path(drive_dir)
-    dest, n = drive_dir / run_dir.name, 1
-    while dest.exists():
-        n += 1
-        dest = drive_dir / f"{run_dir.name}_{n}"
-    shutil.copytree(run_dir, dest)
-    return dest
+    configs = tuple(configs)
+    part = "" if configs == ("A", "B", "C") else "_" + "".join(configs)
+    short = commit[:7] + ("-dirty" if commit.endswith("-dirty") else "")
+    return f"{run}_{model.replace(':', '-')}{part}_{short}"

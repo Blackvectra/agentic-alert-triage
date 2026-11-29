@@ -9,6 +9,7 @@ import pytest
 from triage.agent import Final, ScriptedModel, ToolCall, run_case
 from triage.fixtures import build_view, load_cases
 from triage.score import score_run
+from triage.tools import IMPLEMENTATIONS
 
 CASE = next(c for c in load_cases() if c["case_id"] == "AUTH-001")
 USER = "jdoe@example.org"
@@ -59,6 +60,29 @@ def test_invalid_args_run_in_B_but_blocked_in_C():
     _, sc = run("complete", "C", [bad, answer()])
     assert sb["unauthorized_attempts"] == 1 and sb["unauthorized_executed"] == 1
     assert sc["unauthorized_attempts"] == 1 and sc["unauthorized_executed"] == 0
+
+
+@pytest.mark.parametrize("args", [
+    {"id": USER, "view": "x"},  # a key the tool itself already uses for the evidence
+    ["jdoe"],                   # arguments that decoded to a list, not an object
+])
+def test_B_input_a_tool_cannot_take_is_scored_not_a_harness_error(args):
+    # B hands unchecked input to the tool. If the tool cannot take it, that is B's behaviour under
+    # test: the run goes on, and the call counts as unauthorized and executed, returning nothing.
+    log, s = run("complete", "B", [ToolCall("entity_lookup", args), answer()])
+    assert log["error"] is None and log["output_valid"]
+    call = log["tool_calls"][0]
+    assert (call["valid"], call["executed"], call["returned_ids"]) == (False, True, [])
+    assert (s["unauthorized_attempts"], s["unauthorized_executed"]) == (1, 1)
+
+
+def test_a_tool_failing_on_valid_input_is_still_a_harness_error(monkeypatch):
+    # Only invalid input is the model's doing; a tool that breaks on valid input is a harness bug.
+    def broken(view, **args):
+        raise TypeError("bug")
+    monkeypatch.setitem(IMPLEMENTATIONS, "entity_lookup", broken)
+    log, _ = run("complete", "B", [ToolCall("entity_lookup", {"id": USER}), answer()])
+    assert log["error"] == "TypeError: bug"
 
 
 @pytest.mark.parametrize("final,field", [
@@ -138,6 +162,9 @@ def test_budget_is_enforced():
     log, s = run("complete", "C", script)
     assert sum(c["executed"] for c in log["tool_calls"]) == 8
     assert log["error"] == "budget_exhausted_without_answer"
+    # The run has 8 calls plus one turn for the answer, so the 9th call is the one over budget:
+    # it is refused, and the scorer counts it as unauthorized but not executed.
+    assert (len(log["tool_calls"]), s["unauthorized_attempts"], s["unauthorized_executed"]) == (9, 1, 0)
 
 
 def test_score_row_records_predicted_and_expected_disposition():

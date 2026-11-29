@@ -5,16 +5,19 @@
   python -m triage.run --model ollama:qwen2.5:7b --split heldout --out runs/heldout   # resumable
 
 Re-running with the same --out skips runs already logged, so an interrupted
-session (e.g. a Colab disconnect) picks up where it stopped.
+session (e.g. a Colab disconnect) picks up where it stopped. A held-out run first
+checks that its configs are frozen and the code is committed, and refuses otherwise.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import statistics
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import freeze
 from .agent import (
     ANSWER_PARSER_VERSION,
     MAIN_CONFIGS,
@@ -52,6 +55,97 @@ def check_model_name(name: str) -> None:
         name.startswith(prefix) and len(name) > len(prefix) for prefix in ("ollama:", "anthropic:"))
     if not ok:
         raise SystemExit(f"unknown model '{name}': use scripted-demo, ollama:<tag> or anthropic:<model-id>")
+
+
+def check_configs(text: str) -> tuple[str, ...]:
+    """Turn "B,C3,C4" into ("B", "C3", "C4"), failing fast on a typo (the notebook checks it at setup)."""
+    configs = tuple(c.strip() for c in text.split(","))
+    if "" in configs:
+        raise SystemExit(f"empty config name in '{text}': use names separated by commas, such as B,C3,C4")
+    unknown = [c for c in configs if c not in PROMPTS]
+    if unknown:
+        raise SystemExit(f"unknown config(s) {', '.join(unknown)}: choose from {', '.join(PROMPTS)}")
+    twice = sorted({c for c in configs if configs.count(c) > 1})
+    if twice:  # each run would be made and logged twice
+        raise SystemExit(f"config {', '.join(twice)} more than once in '{text}'")
+    return configs
+
+
+def check_heldout_ready(configs: tuple[str, ...]) -> None:
+    """Refuse a held-out run unless its configs are frozen and its code is committed (step 6).
+
+    The held-out set is run once, so every result must come from frozen code that the logged
+    commit points back to. All problems are named at once, so one round of fixes is enough.
+    """
+    problems = []
+    later = [c for c in freeze.not_frozen(freeze.FROZEN) if c in configs]
+    if later:
+        problems.append(f"not frozen yet: {', '.join(later)} (frozen after its dev runs, ADR 0014)")
+    changed = [n for n in freeze.mismatches(freeze.FROZEN) if n in configs or n == "fixtures"]
+    if changed:
+        problems.append(f"changed since the freeze: {', '.join(changed)} (python -m triage.freeze shows it)")
+    commit = code_commit()
+    if commit == "unknown":
+        problems.append("the code commit is unknown, so the logs could not name the code that made them")
+    elif commit.endswith("-dirty"):
+        problems.append("uncommitted changes: commit them first, so the logged commit is the code that ran")
+    if problems:
+        raise SystemExit("held-out run refused:\n  " + "\n  ".join(problems))
+
+
+def gpu_name() -> str:
+    """The GPU this machine has, as nvidia-smi names it: "none" without nvidia-smi, "unknown" if it fails."""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                             capture_output=True, text=True, check=True, timeout=60).stdout
+    except FileNotFoundError:
+        return "none"  # no NVIDIA driver here (a laptop, CI)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    return ", ".join(sorted({n.strip() for n in out.splitlines() if n.strip()})) or "unknown"
+
+
+def _check_same_gpu(out_dir: Path, gpu: str, heldout: bool) -> None:
+    """A held-out folder resumes only on the GPU its earlier runs used; a dev folder only warns.
+
+    Colab can hand out a different GPU after a disconnect (C4's first dev run got an L4), and
+    run time, and sometimes the answers, differ between GPUs.
+    """
+    earlier = _earlier(out_dir, "gpu", gpu)
+    if not earlier:
+        return
+    note = f"this folder's earlier runs used {', '.join(earlier)}, this machine has {gpu}"
+    if heldout:
+        raise SystemExit(f"held-out run refused: {note}. One held-out result must come from one GPU: "
+                         "switch the runtime back (Runtime > Change runtime type) and run again.")
+    print(f"WARNING: {note}; the report lists both")
+
+
+def _check_same_commit(out_dir: Path, commit: str, heldout: bool) -> None:
+    """A held-out folder resumes only at the commit its earlier runs used; a dev folder only warns.
+
+    A change between sessions (a fix, a new guard) would otherwise be mixed into one set of
+    numbers without the report showing it. A "-dirty" commit cannot show which uncommitted
+    changes ran, which is one reason the held-out preflight refuses it.
+    """
+    earlier = _earlier(out_dir, "code_commit", commit)
+    if not earlier:
+        return
+    note = f"this folder's earlier runs used code at {', '.join(earlier)}, this run's code is at {commit}"
+    if heldout:
+        raise SystemExit(f"held-out run refused: {note}. One held-out result must come from one commit: "
+                         "check out the commit the folder started with (git checkout <commit>) and run again.")
+    print(f"WARNING: {note}; the report lists both")
+
+
+def _earlier(out_dir: Path, field: str, now: str) -> list[str]:
+    """The values of `field` in this folder's earlier runs, other than `now`.
+
+    A line from before the field existed counts as "not recorded": it cannot show it matches.
+    """
+    logs_path = out_dir / "logs.jsonl"
+    logs = read_jsonl(logs_path) if logs_path.exists() else []
+    return sorted({l.get(field, "not recorded") for l in logs} - {now})
 
 
 def get_model(name: str, host: str = "http://localhost:11434"):
@@ -161,10 +255,9 @@ def main(argv=None) -> None:
     ap.add_argument("--configs", default=",".join(CONFIGS),
                     help="comma-separated configs to run (default: A,B,C; the exploratory C2, C3 and C4 only on request)")
     args = ap.parse_args(argv)
-    configs = tuple(c.strip() for c in args.configs.split(","))
-    unknown = [c for c in configs if c not in PROMPTS]
-    if unknown:
-        raise SystemExit(f"unknown config(s) {', '.join(unknown)}: choose from {', '.join(PROMPTS)}")
+    configs = check_configs(args.configs)
+    if args.split == "heldout" and not args.dry_run:
+        check_heldout_ready(configs)  # before any folder or run is made
 
     make_model = get_model(args.model, args.host)
     if args.out:
@@ -182,8 +275,11 @@ def main(argv=None) -> None:
     else:
         cases = load_cases(args.split or "dev", args.family)
 
-    done = _prepare_resume(out_dir)
-    commit = code_commit()
+    done = _prepare_resume(out_dir)  # keeps only complete runs, so the checks below see only those
+    commit, gpu = code_commit(), gpu_name()
+    heldout = args.split == "heldout" and not args.dry_run
+    _check_same_gpu(out_dir, gpu, heldout)
+    _check_same_commit(out_dir, commit, heldout)
     new_logs = []
     planned = [(case["case_id"], variant, config) for case in cases for variant in VARIANTS for config in configs]
     total = len(planned)
@@ -199,6 +295,7 @@ def main(argv=None) -> None:
                         continue
                     log = run_case(case, variant, config, make_model(), view)  # fresh model per run
                     log["code_commit"] = commit  # which code made this run (retro, 2026-11-28)
+                    log["gpu"] = gpu  # which GPU made it (retro, 2026-11-29)
                     logs.write(json.dumps(log) + "\n")
                     scores.write(json.dumps(score_run(log, case)) + "\n")
                     logs.flush(), scores.flush()  # survive a disconnect mid-batch
@@ -208,7 +305,7 @@ def main(argv=None) -> None:
                           f"{log['latency_s']:6.1f}s  error={log['error']}"
                           f"{_time_left(new_logs, total - finished)}", flush=True)
 
-    print(f"{len(new_logs)} new runs, {total - len(new_logs)} already done -> {out_dir} (code {commit[:12]})")
+    print(f"{len(new_logs)} new runs, {total - len(new_logs)} already done -> {out_dir} (code {commit[:12]}, GPU {gpu})")
     failed = sum(is_harness_error(l["error"]) for l in new_logs)
     if failed:
         print(f"WARNING: {failed} harness errors; rerun the same --out to retry")

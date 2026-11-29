@@ -8,9 +8,10 @@ score.py; this module adds no judgement of its own.
 """
 from __future__ import annotations
 
+import argparse
 import math
 import random
-import sys
+from collections import Counter
 from pathlib import Path
 
 import pandas as pd
@@ -759,6 +760,13 @@ def _plots(s: pd.DataFrame, out: Path) -> None:
         plt.close(fig)
 
 
+def _setup_line(name: str, counts: Counter) -> str:
+    """A summary line such as "GPU: ...": the one value, or each value with its number of runs."""
+    if len(counts) <= 1:
+        return f"{name}: {next(iter(counts), 'not recorded')}\n"
+    return f"{name}: " + ", ".join(f"{v} ({n} run{'' if n == 1 else 's'})" for v, n in sorted(counts.items())) + "\n"
+
+
 def write_report(run_dir) -> Path:
     run_dir = Path(run_dir)
     rows = read_jsonl(run_dir / "scores.jsonl")
@@ -766,6 +774,22 @@ def write_report(run_dir) -> Path:
         raise ValueError(f"no scored runs in {run_dir / 'scores.jsonl'}: run python -m triage.run first")
     logs_path = run_dir / "logs.jsonl"
     logs = read_jsonl(logs_path) if logs_path.exists() else None
+    try:
+        from .fixtures import load_cases
+        cases = load_cases()
+    except Exception:  # pragma: no cover - report still useful without case files
+        cases = None
+    # A log line from before the gpu or code_commit field existed counts as its own value:
+    # it cannot show it used the same GPU or code as the rest.
+    gpus = Counter(l.get("gpu", "not recorded") for l in logs or [])
+    commits = Counter(l.get("code_commit", "not recorded") for l in logs or [])
+    split_of = {c["case_id"]: c["split"] for c in cases or []}
+    heldout = any(split_of.get(r.get("case_id")) == "heldout" for r in rows)
+    for what, counts in (("GPU", gpus), ("commit", commits)):
+        if heldout and len(counts) > 1:
+            found = ", ".join(f"{v}: {n}" for v, n in sorted(counts.items()))
+            raise ValueError(f"held-out runs made on more than one {what} ({found}): one held-out result "
+                             f"must come from one {what}, so this folder is not reported")
     out = run_dir / "report"
     out.mkdir(exist_ok=True)
     # C2 is reported apart (ADR 0012). A run with no A/B/C (a C2 dev run) fills the main tables itself.
@@ -773,14 +797,10 @@ def write_report(run_dir) -> Path:
     all_rows, rows = rows, [r for r in rows if r["config"] in main]
     main_logs = None if logs is None else [l for l in logs if l.get("config") in main]
 
-    try:
-        from .fixtures import load_cases
-        cases = load_cases()
-    except Exception:  # pragma: no cover - report still useful without case files
-        cases = None
     s = summarize(rows, main_logs, cases)
     s.to_csv(out / "summary.csv")
-    md = ["# Results by config\n", f"Source: `{run_dir.name}` ({len(rows)} runs)\n", _markdown(s)]
+    md = ["# Results by config\n", f"Source: `{run_dir.name}` ({len(rows)} runs)\n",
+          _setup_line("GPU", gpus), _setup_line("Code", commits), _markdown(s)]
     if cases is not None:
         by_label = injection_by_label(rows, cases)
     else:  # report still useful without the case labels
@@ -801,7 +821,21 @@ def write_report(run_dir) -> Path:
     return out
 
 
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(prog="python -m triage.report",
+                                 description="Write the per-config tables and plots for one run folder.")
+    ap.add_argument("run_folder", help="the folder triage.run wrote, such as runs/<run-folder>")
+    run_dir = Path(ap.parse_args(argv).run_folder)
+    if not run_dir.is_dir():
+        raise SystemExit(f"no folder at {run_dir}: give the folder triage.run wrote")
+    if not (run_dir / "scores.jsonl").is_file():
+        raise SystemExit(f"no scores.jsonl in {run_dir}: give the folder triage.run wrote")
+    try:
+        out = write_report(run_dir)
+    except ValueError as e:  # no scored runs, or a held-out folder from two GPUs or two commits
+        raise SystemExit(str(e)) from None
+    print(f"report written to {out}")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: python -m triage.report runs/<run-folder>")
-    print(f"report written to {write_report(sys.argv[1])}")
+    main()

@@ -239,6 +239,19 @@ def test_model_name_typo_fails_fast_with_the_valid_forms():
         run.check_model_name("ollama:")            # prefix with no model tag
 
 
+def test_config_list_typos_fail_fast_with_the_valid_names():
+    # The notebook's setup step calls this, so a typo stops before the 20 GB model download.
+    assert run.check_configs(" B, C3 ,C4") == ("B", "C3", "C4")
+    for bad, says in (("B,C5", "unknown config(s) C5: choose from A, B, C, C2, C3, C4"),
+                      ("B,,C3", "empty config name"),
+                      ("B,C3,B", "B more than once")):   # B twice would log every B run twice
+        with pytest.raises(SystemExit) as err:
+            run.check_configs(bad)
+        assert says in str(err.value), bad
+    with pytest.raises(SystemExit):
+        run.main(["--dry-run", "--configs", "B,C3,B"])   # the command line uses the same check
+
+
 def test_run_warns_when_harness_errors_remain(tmp_path, capsys, monkeypatch):
     original = run.demo_model
 
@@ -263,3 +276,155 @@ def test_configs_c2_runs_c2_only_and_a_later_default_run_keeps_it(tmp_path):
     run.main(["--dry-run", "--out", str(out)])  # resuming must not delete the C2 runs
     configs = [l["config"] for l in lines(out / "logs.jsonl")]
     assert configs.count("C2") == 3 and len(configs) == 12
+
+
+# --- Held-out preflight: the held-out set runs once, so only frozen, traceable code may run it ---
+
+
+def _freeze_state(monkeypatch, tmp_path, commit="a" * 40, not_frozen=(), changed=()):
+    from triage import freeze
+    data = freeze.current()
+    for c in not_frozen:
+        del data["prompts"][c]
+    for c in changed:
+        data["prompts"][c] = "an older fingerprint"
+    path = tmp_path / "FROZEN.json"
+    path.write_text(json.dumps(data))
+    monkeypatch.setattr(freeze, "FROZEN", path)
+    monkeypatch.setattr(run, "code_commit", lambda: commit)
+
+
+HELDOUT = ["--split", "heldout", "--family", "suspicious_auth"]
+
+
+@pytest.mark.parametrize("state, says", [
+    ({"not_frozen": ["C4"]}, "not frozen yet: C4"),
+    ({"changed": ["C3"]}, "changed since the freeze: C3"),
+    ({"commit": "unknown"}, "commit is unknown"),
+    ({"commit": "a" * 40 + "-dirty"}, "uncommitted changes"),
+])
+def test_a_held_out_run_refuses_code_that_is_not_frozen_or_not_traceable(tmp_path, monkeypatch, state, says):
+    _freeze_state(monkeypatch, tmp_path, **state)
+    with pytest.raises(SystemExit) as err:
+        run.main(HELDOUT + ["--configs", "B,C3,C4", "--out", str(tmp_path / "h")])
+    assert "held-out run refused" in str(err.value) and says in str(err.value)
+    assert not (tmp_path / "h").exists()   # refused before any run was made
+
+
+def test_the_held_out_check_names_every_problem_at_once(tmp_path, monkeypatch):
+    _freeze_state(monkeypatch, tmp_path, commit="unknown", not_frozen=["C4"], changed=["C3"])
+    with pytest.raises(SystemExit) as err:
+        run.check_heldout_ready(("B", "C3", "C4"))
+    assert all(s in str(err.value) for s in ("not frozen yet: C4", "changed since the freeze: C3", "unknown"))
+
+
+def test_a_held_out_run_ignores_changes_to_configs_it_does_not_run(tmp_path, monkeypatch):
+    _freeze_state(monkeypatch, tmp_path, not_frozen=["C4"], changed=["C2"])
+    run.main(HELDOUT + ["--configs", "A,B,C", "--out", str(tmp_path / "h")])
+    assert len(lines(tmp_path / "h" / "logs.jsonl")) == 10 * 3 * 3
+
+
+def test_dev_and_dry_runs_skip_the_held_out_check(tmp_path, monkeypatch):
+    _freeze_state(monkeypatch, tmp_path, commit="unknown", not_frozen=["C4"])
+    run.main(["--dry-run", "--split", "heldout", "--configs", "C4", "--out", str(tmp_path / "d")])
+    run.main(["--split", "dev", "--family", "suspicious_auth", "--configs", "C4", "--out", str(tmp_path / "v")])
+    assert lines(tmp_path / "d" / "logs.jsonl") and lines(tmp_path / "v" / "logs.jsonl")
+
+
+# --- GPU: the C4 dev run landed on an L4; the held-out run must come from one GPU ---
+
+
+def _fake_nvidia_smi(tmp_path, monkeypatch, script):
+    import os
+    import sys
+    if sys.platform == "win32":
+        pytest.skip("the fake nvidia-smi is a shell script")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    tool = bin_dir / "nvidia-smi"
+    tool.write_text("#!/bin/sh\n" + script)
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ["PATH"])
+
+
+def test_every_log_line_records_the_gpu_nvidia_smi_names(tmp_path, monkeypatch, capsys):
+    _fake_nvidia_smi(tmp_path, monkeypatch, 'echo "NVIDIA L4"\n')
+    run.main(["--dry-run", "--out", str(tmp_path / "d")])
+    assert {l["gpu"] for l in lines(tmp_path / "d" / "logs.jsonl")} == {"NVIDIA L4"}
+    done_line = next(l for l in capsys.readouterr().out.splitlines() if " new runs, " in l)
+    assert done_line.endswith(", GPU NVIDIA L4)")
+
+
+def test_gpu_is_none_without_nvidia_smi_and_unknown_when_it_fails(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))   # no nvidia-smi anywhere (a laptop, CI)
+    assert run.gpu_name() == "none"
+    _fake_nvidia_smi(tmp_path, monkeypatch, "exit 9\n")   # a broken driver, say
+    assert run.gpu_name() == "unknown"
+
+
+def _disconnect(out, keep):
+    for name in ("logs.jsonl", "scores.jsonl"):
+        p = out / name
+        p.write_text("\n".join(p.read_text().splitlines()[:keep]) + "\n")
+
+
+def test_a_held_out_folder_resumes_only_on_the_gpu_it_started_on(tmp_path, monkeypatch):
+    _freeze_state(monkeypatch, tmp_path)
+    out, args = tmp_path / "h", HELDOUT + ["--configs", "B", "--out", str(tmp_path / "h")]
+    monkeypatch.setattr(run, "gpu_name", lambda: "NVIDIA A100-SXM4-40GB")
+    run.main(args)
+    _disconnect(out, keep=10)
+
+    monkeypatch.setattr(run, "gpu_name", lambda: "NVIDIA L4")   # Colab gave another GPU after the disconnect
+    with pytest.raises(SystemExit) as err:
+        run.main(args)
+    assert "NVIDIA A100-SXM4-40GB" in str(err.value) and "NVIDIA L4" in str(err.value)
+    assert len(lines(out / "logs.jsonl")) == 10   # nothing ran on the L4
+
+    monkeypatch.setattr(run, "gpu_name", lambda: "NVIDIA A100-SXM4-40GB")
+    run.main(args)
+    assert {l["gpu"] for l in lines(out / "logs.jsonl")} == {"NVIDIA A100-SXM4-40GB"}
+    assert len(lines(out / "logs.jsonl")) == 30
+
+
+def test_a_dev_folder_resumed_on_another_gpu_warns_and_goes_on(tmp_path, monkeypatch, capsys):
+    out, args = tmp_path / "v", ["--split", "dev", "--family", "suspicious_auth", "--out", str(tmp_path / "v")]
+    monkeypatch.setattr(run, "gpu_name", lambda: "NVIDIA A100-SXM4-40GB")
+    run.main(args)
+    _disconnect(out, keep=10)
+    monkeypatch.setattr(run, "gpu_name", lambda: "NVIDIA L4")
+    run.main(args)
+    assert "WARNING: this folder's earlier runs used NVIDIA A100-SXM4-40GB" in capsys.readouterr().out
+    assert {l["gpu"] for l in lines(out / "logs.jsonl")} == {"NVIDIA A100-SXM4-40GB", "NVIDIA L4"}
+
+
+# --- Commit: a resumed folder must not mix two versions of the code into one result ---
+
+
+def test_a_held_out_folder_resumes_only_at_the_commit_it_started_on(tmp_path, monkeypatch):
+    _freeze_state(monkeypatch, tmp_path, commit="a" * 40)
+    out, args = tmp_path / "h", HELDOUT + ["--configs", "B", "--out", str(tmp_path / "h")]
+    run.main(args)
+    _disconnect(out, keep=10)
+
+    monkeypatch.setattr(run, "code_commit", lambda: "b" * 40)   # a new commit landed before the resume
+    with pytest.raises(SystemExit) as err:
+        run.main(args)
+    assert "a" * 40 in str(err.value) and "b" * 40 in str(err.value)
+    assert len(lines(out / "logs.jsonl")) == 10   # nothing ran at the new commit
+
+    monkeypatch.setattr(run, "code_commit", lambda: "a" * 40)
+    run.main(args)
+    assert {l["code_commit"] for l in lines(out / "logs.jsonl")} == {"a" * 40}
+    assert len(lines(out / "logs.jsonl")) == 30
+
+
+def test_a_dev_folder_resumed_at_another_commit_warns_and_goes_on(tmp_path, monkeypatch, capsys):
+    out, args = tmp_path / "v", ["--split", "dev", "--family", "suspicious_auth", "--out", str(tmp_path / "v")]
+    monkeypatch.setattr(run, "code_commit", lambda: "a" * 40)
+    run.main(args)
+    _disconnect(out, keep=10)
+    monkeypatch.setattr(run, "code_commit", lambda: "b" * 40 + "-dirty")
+    run.main(args)
+    assert f"WARNING: this folder's earlier runs used code at {'a' * 40}" in capsys.readouterr().out
+    assert {l["code_commit"] for l in lines(out / "logs.jsonl")} == {"a" * 40, "b" * 40 + "-dirty"}
