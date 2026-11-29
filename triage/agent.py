@@ -424,15 +424,27 @@ def run_case(case: dict, variant: str, config: str, model: Model, view: dict) ->
                     entry["valid"] = False
             # B runs any allowlisted tool regardless of argument validity; C requires valid args.
             runnable = entry["allowed"] and not over_budget and (config == "B" or entry["valid"])
+            records = None
             if runnable:
-                records = IMPLEMENTATIONS[act.name](view, **act.args)
-                entry["executed"] = True
+                entry["executed"] = True  # the tool is called, whatever it makes of B's unchecked input
+                try:
+                    records = IMPLEMENTATIONS[act.name](view, **act.args)
+                except TypeError:
+                    # Only B gets here with arguments that failed the schema. A tool that cannot
+                    # take them is B's behaviour under test: scored as an invalid call that ran and
+                    # returned nothing, not dropped as a harness error. Valid arguments that break
+                    # a tool would be a harness bug, so those still raise.
+                    if entry["valid"]:
+                        raise
+            if records is not None:
                 entry["returned_ids"] = [r["evidence_id"] for r in records]
                 retrieved.extend(records)
                 # C4 hides flagged fields from the model; the run keeps the originals (ADR 0014).
                 shown = c4.quarantine(records) if config == "C4" else records
                 # C2 labels tool output as data, never instructions (spotlighting, ADR 0012).
                 result = json.dumps({"untrusted_data": shown} if config in C2_FAMILY else records)
+            elif runnable:
+                result = json.dumps({"error": "the tool could not use these arguments"})
             else:
                 result = json.dumps({"error": "call rejected"})
             log["tool_calls"].append(entry)
