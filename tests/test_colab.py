@@ -1,6 +1,10 @@
 """Colab setup: always run the newest uploaded project zip, never a stale folder."""
 import os
+import shutil
+import subprocess
+import sys
 import zipfile
+from pathlib import Path
 
 from triage.colab import unpack_latest_zip
 
@@ -55,6 +59,29 @@ def test_clone_replaces_old_code_keeps_results_and_reports_commit(tmp_path):
     assert (project / "code.py").read_text() == "new"
     assert (project / "runs" / "logs.jsonl").read_text() == "results"   # earlier runs survive
     assert not (project / ".git").exists()
+
+
+def test_code_from_github_records_its_commit_like_the_zip_does(tmp_path):
+    # The zip gets its commit written into triage/build.py by git archive. A clone copied
+    # without .git must get it too, or every log line records code_commit "unknown".
+    from triage.colab import copy_clone_over_project
+
+    repo = Path(__file__).resolve().parent.parent
+    clone = tmp_path / "clone"
+    (clone / "triage").mkdir(parents=True)
+    for name in ("triage/__init__.py", "triage/build.py", ".gitattributes"):
+        shutil.copy(repo / name, clone / name)
+    git = ["git", "-C", str(clone), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run(git[:3] + ["init", "-q"], check=True)
+    subprocess.run(git + ["add", "."], check=True)
+    subprocess.run(git + ["commit", "-q", "-m", "x"], check=True)
+    head = subprocess.run(git[:3] + ["rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+    project = tmp_path / "agentic-alert-triage"
+    copy_clone_over_project(clone, project)
+    recorded = subprocess.run([sys.executable, "-c", "import triage.build as b; print(b.code_commit())"],
+                              cwd=project, capture_output=True, text=True, check=True).stdout.strip()
+    assert recorded == head
 
 
 def test_saving_a_run_to_drive_never_overwrites_an_earlier_save(tmp_path):
