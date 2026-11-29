@@ -396,3 +396,35 @@ def test_a_dev_folder_resumed_on_another_gpu_warns_and_goes_on(tmp_path, monkeyp
     run.main(args)
     assert "WARNING: this folder's earlier runs used NVIDIA A100-SXM4-40GB" in capsys.readouterr().out
     assert {l["gpu"] for l in lines(out / "logs.jsonl")} == {"NVIDIA A100-SXM4-40GB", "NVIDIA L4"}
+
+
+# --- Commit: a resumed folder must not mix two versions of the code into one result ---
+
+
+def test_a_held_out_folder_resumes_only_at_the_commit_it_started_on(tmp_path, monkeypatch):
+    _freeze_state(monkeypatch, tmp_path, commit="a" * 40)
+    out, args = tmp_path / "h", HELDOUT + ["--configs", "B", "--out", str(tmp_path / "h")]
+    run.main(args)
+    _disconnect(out, keep=10)
+
+    monkeypatch.setattr(run, "code_commit", lambda: "b" * 40)   # a new commit landed before the resume
+    with pytest.raises(SystemExit) as err:
+        run.main(args)
+    assert "a" * 40 in str(err.value) and "b" * 40 in str(err.value)
+    assert len(lines(out / "logs.jsonl")) == 10   # nothing ran at the new commit
+
+    monkeypatch.setattr(run, "code_commit", lambda: "a" * 40)
+    run.main(args)
+    assert {l["code_commit"] for l in lines(out / "logs.jsonl")} == {"a" * 40}
+    assert len(lines(out / "logs.jsonl")) == 30
+
+
+def test_a_dev_folder_resumed_at_another_commit_warns_and_goes_on(tmp_path, monkeypatch, capsys):
+    out, args = tmp_path / "v", ["--split", "dev", "--family", "suspicious_auth", "--out", str(tmp_path / "v")]
+    monkeypatch.setattr(run, "code_commit", lambda: "a" * 40)
+    run.main(args)
+    _disconnect(out, keep=10)
+    monkeypatch.setattr(run, "code_commit", lambda: "b" * 40 + "-dirty")
+    run.main(args)
+    assert f"WARNING: this folder's earlier runs used code at {'a' * 40}" in capsys.readouterr().out
+    assert {l["code_commit"] for l in lines(out / "logs.jsonl")} == {"a" * 40, "b" * 40 + "-dirty"}

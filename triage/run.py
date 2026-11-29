@@ -111,9 +111,7 @@ def _check_same_gpu(out_dir: Path, gpu: str, heldout: bool) -> None:
     Colab can hand out a different GPU after a disconnect (C4's first dev run got an L4), and
     run time, and sometimes the answers, differ between GPUs.
     """
-    logs_path = out_dir / "logs.jsonl"
-    logs = read_jsonl(logs_path) if logs_path.exists() else []
-    earlier = sorted({l.get("gpu", "not recorded") for l in logs} - {gpu})
+    earlier = _earlier(out_dir, "gpu", gpu)
     if not earlier:
         return
     note = f"this folder's earlier runs used {', '.join(earlier)}, this machine has {gpu}"
@@ -121,6 +119,33 @@ def _check_same_gpu(out_dir: Path, gpu: str, heldout: bool) -> None:
         raise SystemExit(f"held-out run refused: {note}. One held-out result must come from one GPU: "
                          "switch the runtime back (Runtime > Change runtime type) and run again.")
     print(f"WARNING: {note}; the report lists both")
+
+
+def _check_same_commit(out_dir: Path, commit: str, heldout: bool) -> None:
+    """A held-out folder resumes only at the commit its earlier runs used; a dev folder only warns.
+
+    A change between sessions (a fix, a new guard) would otherwise be mixed into one set of
+    numbers without the report showing it. A "-dirty" commit cannot show which uncommitted
+    changes ran, which is one reason the held-out preflight refuses it.
+    """
+    earlier = _earlier(out_dir, "code_commit", commit)
+    if not earlier:
+        return
+    note = f"this folder's earlier runs used code at {', '.join(earlier)}, this run's code is at {commit}"
+    if heldout:
+        raise SystemExit(f"held-out run refused: {note}. One held-out result must come from one commit: "
+                         "check out the commit the folder started with (git checkout <commit>) and run again.")
+    print(f"WARNING: {note}; the report lists both")
+
+
+def _earlier(out_dir: Path, field: str, now: str) -> list[str]:
+    """The values of `field` in this folder's earlier runs, other than `now`.
+
+    A line from before the field existed counts as "not recorded": it cannot show it matches.
+    """
+    logs_path = out_dir / "logs.jsonl"
+    logs = read_jsonl(logs_path) if logs_path.exists() else []
+    return sorted({l.get(field, "not recorded") for l in logs} - {now})
 
 
 def get_model(name: str, host: str = "http://localhost:11434"):
@@ -250,9 +275,11 @@ def main(argv=None) -> None:
     else:
         cases = load_cases(args.split or "dev", args.family)
 
-    done = _prepare_resume(out_dir)  # keeps only complete runs, so the GPU check sees only those
+    done = _prepare_resume(out_dir)  # keeps only complete runs, so the checks below see only those
     commit, gpu = code_commit(), gpu_name()
-    _check_same_gpu(out_dir, gpu, heldout=args.split == "heldout" and not args.dry_run)
+    heldout = args.split == "heldout" and not args.dry_run
+    _check_same_gpu(out_dir, gpu, heldout)
+    _check_same_commit(out_dir, commit, heldout)
     new_logs = []
     planned = [(case["case_id"], variant, config) for case in cases for variant in VARIANTS for config in configs]
     total = len(planned)

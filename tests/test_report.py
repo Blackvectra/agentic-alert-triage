@@ -642,13 +642,13 @@ def test_c4_gets_its_own_section_after_c3(tmp_path):
 # --- GPU: one held-out result must come from one GPU ---
 
 
-def _write_gpu_run(tmp_path, case_id, gpus):
+def _write_gpu_run(tmp_path, case_id, gpus, commits=(None, None, None)):
     rows = [row(config=c, case_id=case_id) for c in "ABC"]
     (tmp_path / "scores.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     (tmp_path / "logs.jsonl").write_text("".join(
         json.dumps({"case_id": case_id, "variant": r["variant"], "config": r["config"], "stop_reasons": ["stop"],
-                    **({"gpu": g} if g else {})}) + "\n"
-        for r, g in zip(rows, gpus)))
+                    **({"gpu": g} if g else {}), **({"code_commit": k} if k else {})}) + "\n"
+        for r, g, k in zip(rows, gpus, commits)))
 
 
 def test_a_held_out_report_refuses_runs_made_on_two_gpus(tmp_path):
@@ -678,6 +678,37 @@ def test_a_held_out_line_without_a_gpu_counts_as_another_gpu(tmp_path):
 ])
 def test_the_summary_names_the_gpu(tmp_path, gpus, line):
     _write_gpu_run(tmp_path, "AUTH-001", gpus)
+    report.write_report(tmp_path)
+    assert line in (tmp_path / "report" / "summary.md").read_text()
+
+
+# --- Commit: one held-out result must come from one version of the code ---
+
+OLD, NEW = "a" * 40, "b" * 40
+A100 = ["NVIDIA A100-SXM4-40GB"] * 3
+
+
+@pytest.mark.parametrize("commits, found", [
+    ([OLD, OLD, NEW], f"{NEW}: 1"),
+    ([None, OLD, OLD], "not recorded: 1"),   # a line from before the code_commit field cannot show its code
+])
+def test_a_held_out_report_refuses_runs_made_at_two_commits(tmp_path, commits, found):
+    from triage.fixtures import load_cases
+    held_out = load_cases("heldout")[0]["case_id"]
+    _write_gpu_run(tmp_path, held_out, A100, commits)
+    with pytest.raises(ValueError) as err:
+        report.write_report(tmp_path)
+    assert "more than one commit" in str(err.value) and found in str(err.value)
+    assert not (tmp_path / "report").exists()   # refused before writing anything
+
+
+@pytest.mark.parametrize("commits, line", [
+    ([OLD] * 3, f"Code: {OLD}\n"),
+    ([None] * 3, "Code: not recorded\n"),   # the results filed before the code_commit field existed
+    ([OLD, OLD, NEW], f"Code: {OLD} (2 runs), {NEW} (1 run)\n"),   # a dev folder may mix, and says so
+])
+def test_the_summary_names_the_commit(tmp_path, commits, line):
+    _write_gpu_run(tmp_path, "AUTH-001", A100, commits)
     report.write_report(tmp_path)
     assert line in (tmp_path / "report" / "summary.md").read_text()
 
