@@ -35,14 +35,14 @@ tests/                      fixture integrity, scorer, adapters, CLI and report 
 
 ## Run it
 
-**Colab (recommended):** upload `notebooks/agentic_triage.ipynb` to Colab and, when asked, the project zip, built and verified with `python scripts/make_colab_zip.py` (writes `dist/agentic-alert-triage.zip`); no GitHub needed. Then set `MODEL` and `RUN` in the first code cell, and Run all. For the real model (qwen3:32b) choose Runtime → Change runtime type → A100 GPU, which needs Colab Pro. No API key is used.
+**Colab (recommended):** upload `notebooks/agentic_triage.ipynb` to Colab, set `MODEL` and `RUN` in the first code cell, and Run all. The setup step downloads the project code from this repo's `main` branch, so there is nothing else to upload. For the real model (qwen3:32b) choose Runtime → Change runtime type → A100 GPU, which needs Colab Pro. No API key is used.
 
 Ways to run the notebook (pick one; the default needs no change):
 
 | Where | Setting in section 0 | How the code gets in |
 |---|---|---|
-| Colab in a browser (default) | `CODE_FROM = "upload"` | choose the project zip in the upload box |
-| VS Code or another editor connected to a Colab runtime | `CODE_FROM = "github"` | the Colab machine clones this repo (`GITHUB_BRANCH`, default `main`); the upload box only works in a browser |
+| Colab, in a browser or VS Code (default) | `CODE_FROM = "github"` | the Colab machine downloads this repo (`GITHUB_BRANCH`, default `main`) |
+| Colab in a browser, from a zip | `CODE_FROM = "upload"` | choose the project zip in the upload box; build it with `python scripts/make_colab_zip.py` (writes `dist/agentic-alert-triage.zip`) |
 | Your own machine (Jupyter or VS Code, any OS) | nothing | uses your local checkout; the Colab setup is skipped |
 
 **Locally:**

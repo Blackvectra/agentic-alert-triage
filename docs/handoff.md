@@ -42,7 +42,7 @@ Updated 2026-11-28 (C4 built, the last guarded config; its dev run is next). Upd
   - `tests/test_lock.py` fails if a package in the `report` or `notebook` extras has no pin.
   - CI installs from `pyproject.toml` on Python 3.11, not from the lock, so the lock is only verified by the one install that built it.
   - To rebuild it, pass the old lock as a constraints file (`-c`) so existing versions don't move.
-- The Colab zip `dist/agentic-alert-triage.zip` is not committed. Rebuild it with `python scripts/make_colab_zip.py` after any code change and before a run; the script prints the commit it was built from.
+- The notebook downloads its code from GitHub by default (`CODE_FROM = "github"`, `GITHUB_BRANCH = "main"`), so code reaches Colab only once it is merged into `main`. The zip (`python scripts/make_colab_zip.py`, not committed) is only for `CODE_FROM = "upload"`.
 - Fixtures: 12 dev cases and 30 held-out cases (AUTH, PROC and PRIV, each numbered 101..110). Provenance is in `fixtures/PROVENANCE.md`.
 
 ## Next work, in order
@@ -114,7 +114,7 @@ Post-hoc like C2 and C3. **The user decided (2026-11-28) that C4 is the last gua
 - Success rules, fixed before any C4 run (ADR 0014): abstention C4 > C3 and injection C4 < C3, each McNemar p < 0.05; usefulness by ADR 0011 (B vs C4); 0 unauthorized executed and 0 unsupported recommendations. Pass if all pass, fail if any fails, otherwise inconclusive.
 - Also fixed for these runs: the dry-run projection counts the configs asked for (540 runs for all six, not 270), and the Drive save never overwrites an earlier run.
 - **Next (user runs it):**
-  1. Rebuild the zip (`python scripts/make_colab_zip.py`) and upload it (`CODE_FROM = "upload"`; `GITHUB_BRANCH = "main"` has no C4 until PR #30 merges).
+  1. Dev run 1 (in progress on an L4) uses the zip of 333e175. Later runs download `main`, which has no C4 until PR #30 merges (a run stops with "unknown config(s) C4"); merge only when the user asks.
   2. Dev run: the notebook defaults already are MODEL `ollama:qwen3:32b`, RUN `dev`, CONFIGS `B,C3,C4`, on the A100: 108 runs. Share the run folder; any errors are fixed in code and tests.
   3. At most one more dev run after fixes (ADR 0014), then re-record C4's fingerprint: that is C4's freeze.
   4. One held-out session: RUN `heldout`, CONFIGS `A,B,C,C2,C3,C4`, 540 runs, same A100 settings. File it as post-hoc in `docs/results/` (new C4 summary, re-run notes for C2 and C3), update `docs/report.md` and this file.
