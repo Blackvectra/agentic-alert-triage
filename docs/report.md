@@ -212,7 +212,9 @@ After the runs I sorted every wrong result into one cause. This is a description
 - **One model:** a single local open-weight model, qwen3:32b. Other models may behave differently, especially on tool use and abstention.
 - **Synthetic cases:** I wrote all 42 cases myself. They may not predict how the assistant would do on real SIEM alerts, and my own expectations shaped both the cases and the answers.
 - **Small sample:** 30 held-out cases, with one reported execution each (the reruns only check reproducibility). The intervals are wide; for example, B's accuracy interval runs from 36% to 56%.
-- **Bundled guardrails:** C changes several things at once, so no single guardrail can be credited or blamed.
+- **Bundled guardrails:** C changes several things at once, so no single guardrail can be credited or blamed. C2 has the same limit one level up: it adds its three layers to C together, so comparing C2 with C credits the three as a group, and comparing it with B also counts everything C changed.
+- **Mock approval gate:** the gate records each proposed action with a hash of its exact parameters and marks it pending. Nothing is ever executed, and nothing later checks the hash. So the project shows where a human approval would sit, not that the binding would stop an action changed after approval.
+- **Exact-match tools:** `event_search` matches whole values of user, source IP and event type, and `entity_lookup` a whole entity id. Both ignore letter case, and event types also ignore spaces, `_` and `-`. `guide_lookup` needs the exact family name. None of them supports partial matches or time ranges. A real SIEM search allows both and can return thousands of records, so these runs don't test near-miss queries or picking the right records out of many, and the results may not carry over.
 - **Tooling rough edges** that I chose to leave:
   - the lock file does not install on Python 3.11;
   - `--family` with an unknown name runs nothing and still exits 0;
