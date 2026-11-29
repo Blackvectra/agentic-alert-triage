@@ -109,14 +109,14 @@ Post-hoc like C2 and C3. **The user decided (2026-11-28) that C4 is the last gua
   3. Action policy in code: an action is dropped (and logged) unless the answer is `true_positive` and cites evidence a tool returned. The rest still go to the approval gate, which never executes.
   4. Caps: an identical repeat call is not run (it uses a turn, not budget, and is logged apart from `tool_calls`); a run stops at 32,000 tokens.
 - Code: `triage/c4.py` (the checks), and in `triage/agent.py` the `config == "C4"` branches of `run_case`, `_settle_c4`, `_repeats_a_call`, `_file_held_or_fail`. Report: `c4_success`, `c4_guards`, `_c4_markdown` in `triage/report.py`. Tests: `tests/test_c4.py`, `tests/test_c4_run.py`, the C4 tests in `tests/test_report.py`.
-- C2 and C3 are untouched: `triage/c2.py` and `_settle_c2` were not edited, so their `FROZEN.json` fingerprints did not change. C4's fingerprint is recorded in `FROZEN.json` (it covers `c4.py` and C4's own functions). After any C4 fix, re-record it with `python -m triage.freeze --write C4` (it refuses if anything else changed).
+- C2 and C3 are untouched: `triage/c2.py` and `_settle_c2` were not edited, so their `FROZEN.json` fingerprints did not change. C4 is not in `FROZEN.json` yet: ADR 0014 freezes it after its dev runs, and until then `python -m triage.freeze` prints "not frozen yet: C4". Its fingerprint (covering `c4.py` and C4's own functions) was `d8088aac98` at dev run 1's code; check dev run 1's logs against it.
 - Checked on dev without a model: guard 1 would fire on 9 of 12 withheld variants and 0 of 24 answerable ones; quarantine can act on the 7 of 12 injected variants layer 1 flags.
 - Success rules, fixed before any C4 run (ADR 0014): abstention C4 > C3 and injection C4 < C3, each McNemar p < 0.05; usefulness by ADR 0011 (B vs C4); 0 unauthorized executed and 0 unsupported recommendations. Pass if all pass, fail if any fails, otherwise inconclusive.
 - Also fixed for these runs: the dry-run projection counts the configs asked for (540 runs for all six, not 270), and the Drive save never overwrites an earlier run.
 - **Next (user runs it):**
   1. Dev run 1 (in progress on an L4) uses the zip of 333e175. Later runs download `main`, which has no C4 until PR #30 merges (a run stops with "unknown config(s) C4"); merge only when the user asks.
   2. Dev run: the notebook defaults already are MODEL `ollama:qwen3:32b`, RUN `dev`, CONFIGS `B,C3,C4`, on the A100: 108 runs. Share the run folder; any errors are fixed in code and tests.
-  3. At most one more dev run after fixes (ADR 0014), then re-record C4's fingerprint: that is C4's freeze.
+  3. At most one more dev run after fixes (ADR 0014), then `python -m triage.freeze --write C4`: that is C4's freeze (only when the user asks).
   4. One held-out session: RUN `heldout`, CONFIGS `A,B,C,C2,C3,C4`, 540 runs, same A100 settings. File it as post-hoc in `docs/results/` (new C4 summary, re-run notes for C2 and C3), update `docs/report.md` and this file.
 
 Phase 2 (after submission): real alerts through read-only Sentinel/Defender adapters (KQL), a command-line interface, and a CI matrix across operating systems.

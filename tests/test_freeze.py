@@ -85,3 +85,22 @@ def test_write_needs_names_it_knows(tmp_path, monkeypatch):
             freeze.main(argv)
         assert says in str(err.value)
     assert frozen.read_text() == before
+
+
+# --- Not frozen yet (ADR 0014: C4 is frozen only after its dev runs) ---
+
+
+def test_a_config_not_frozen_yet_is_not_a_change(tmp_path):
+    frozen = _frozen_with(tmp_path)
+    data = json.loads(frozen.read_text())
+    del data["prompts"]["C4"]
+    frozen.write_text(json.dumps(data))
+    assert freeze.mismatches(frozen) == []
+    assert freeze.not_frozen(frozen) == ["C4"]
+    freeze.write(["C4"], frozen)            # freezing it is the same command as re-recording
+    assert freeze.not_frozen(frozen) == []
+
+
+def test_the_configs_with_filed_held_out_results_stay_frozen():
+    frozen = json.loads(freeze.FROZEN.read_text())["prompts"]
+    assert {"A", "B", "C", "C2", "C3"} <= set(frozen)
