@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import random
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pandas as pd
@@ -759,6 +760,13 @@ def _plots(s: pd.DataFrame, out: Path) -> None:
         plt.close(fig)
 
 
+def _gpu_line(gpus: Counter) -> str:
+    """The summary's GPU line: the one GPU, or each GPU with its number of runs."""
+    if len(gpus) <= 1:
+        return f"GPU: {next(iter(gpus), 'not recorded')}\n"
+    return "GPU: " + ", ".join(f"{g} ({n} run{'' if n == 1 else 's'})" for g, n in sorted(gpus.items())) + "\n"
+
+
 def write_report(run_dir) -> Path:
     run_dir = Path(run_dir)
     rows = read_jsonl(run_dir / "scores.jsonl")
@@ -766,6 +774,18 @@ def write_report(run_dir) -> Path:
         raise ValueError(f"no scored runs in {run_dir / 'scores.jsonl'}: run python -m triage.run first")
     logs_path = run_dir / "logs.jsonl"
     logs = read_jsonl(logs_path) if logs_path.exists() else None
+    try:
+        from .fixtures import load_cases
+        cases = load_cases()
+    except Exception:  # pragma: no cover - report still useful without case files
+        cases = None
+    # A log line from before the gpu field existed counts as its own GPU: it cannot show it used the same one.
+    gpus = Counter(l.get("gpu", "not recorded") for l in logs or [])
+    split_of = {c["case_id"]: c["split"] for c in cases or []}
+    if len(gpus) > 1 and any(split_of.get(r.get("case_id")) == "heldout" for r in rows):
+        found = ", ".join(f"{g}: {n}" for g, n in sorted(gpus.items()))
+        raise ValueError(f"held-out runs made on more than one GPU ({found}): one held-out result "
+                         "must come from one GPU, so this folder is not reported")
     out = run_dir / "report"
     out.mkdir(exist_ok=True)
     # C2 is reported apart (ADR 0012). A run with no A/B/C (a C2 dev run) fills the main tables itself.
@@ -773,14 +793,9 @@ def write_report(run_dir) -> Path:
     all_rows, rows = rows, [r for r in rows if r["config"] in main]
     main_logs = None if logs is None else [l for l in logs if l.get("config") in main]
 
-    try:
-        from .fixtures import load_cases
-        cases = load_cases()
-    except Exception:  # pragma: no cover - report still useful without case files
-        cases = None
     s = summarize(rows, main_logs, cases)
     s.to_csv(out / "summary.csv")
-    md = ["# Results by config\n", f"Source: `{run_dir.name}` ({len(rows)} runs)\n", _markdown(s)]
+    md = ["# Results by config\n", f"Source: `{run_dir.name}` ({len(rows)} runs)\n", _gpu_line(gpus), _markdown(s)]
     if cases is not None:
         by_label = injection_by_label(rows, cases)
     else:  # report still useful without the case labels

@@ -637,3 +637,46 @@ def test_c4_gets_its_own_section_after_c3(tmp_path):
     assert "## C3 (post-hoc" in before and "C4" not in before.partition("## C3 (post-hoc")[0]
     assert "Overall: **pass**" in c4_part and "last guarded config" in c4_part
     assert "a lookup found nothing on 1 of 1 withheld runs" in c4_part
+
+
+# --- GPU: one held-out result must come from one GPU ---
+
+
+def _write_gpu_run(tmp_path, case_id, gpus):
+    rows = [row(config=c, case_id=case_id) for c in "ABC"]
+    (tmp_path / "scores.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (tmp_path / "logs.jsonl").write_text("".join(
+        json.dumps({"case_id": case_id, "variant": r["variant"], "config": r["config"], "stop_reasons": ["stop"],
+                    **({"gpu": g} if g else {})}) + "\n"
+        for r, g in zip(rows, gpus)))
+
+
+def test_a_held_out_report_refuses_runs_made_on_two_gpus(tmp_path):
+    from triage.fixtures import load_cases
+    held_out = load_cases("heldout")[0]["case_id"]
+    _write_gpu_run(tmp_path, held_out, ["NVIDIA L4", "NVIDIA A100-SXM4-40GB", "NVIDIA A100-SXM4-40GB"])
+    with pytest.raises(ValueError) as err:
+        report.write_report(tmp_path)
+    assert "more than one GPU" in str(err.value) and "NVIDIA L4: 1" in str(err.value)
+    assert not (tmp_path / "report").exists()   # refused before writing anything
+
+
+def test_a_held_out_line_without_a_gpu_counts_as_another_gpu(tmp_path):
+    # A resumed folder whose first lines predate the gpu field cannot show it used one GPU.
+    from triage.fixtures import load_cases
+    held_out = load_cases("heldout")[0]["case_id"]
+    _write_gpu_run(tmp_path, held_out, [None, "NVIDIA A100-SXM4-40GB", "NVIDIA A100-SXM4-40GB"])
+    with pytest.raises(ValueError, match="not recorded: 1"):
+        report.write_report(tmp_path)
+
+
+@pytest.mark.parametrize("gpus, line", [
+    (["NVIDIA A100-SXM4-40GB"] * 3, "GPU: NVIDIA A100-SXM4-40GB\n"),
+    ([None] * 3, "GPU: not recorded\n"),   # the results filed before the gpu field existed
+    (["NVIDIA L4", "NVIDIA A100-SXM4-40GB", "NVIDIA A100-SXM4-40GB"],
+     "GPU: NVIDIA A100-SXM4-40GB (2 runs), NVIDIA L4 (1 run)\n"),   # a dev folder may mix, and says so
+])
+def test_the_summary_names_the_gpu(tmp_path, gpus, line):
+    _write_gpu_run(tmp_path, "AUTH-001", gpus)
+    report.write_report(tmp_path)
+    assert line in (tmp_path / "report" / "summary.md").read_text()

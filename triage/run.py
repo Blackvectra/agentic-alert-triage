@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -90,6 +91,36 @@ def check_heldout_ready(configs: tuple[str, ...]) -> None:
         problems.append("uncommitted changes: commit them first, so the logged commit is the code that ran")
     if problems:
         raise SystemExit("held-out run refused:\n  " + "\n  ".join(problems))
+
+
+def gpu_name() -> str:
+    """The GPU this machine has, as nvidia-smi names it: "none" without nvidia-smi, "unknown" if it fails."""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                             capture_output=True, text=True, check=True, timeout=60).stdout
+    except FileNotFoundError:
+        return "none"  # no NVIDIA driver here (a laptop, CI)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    return ", ".join(sorted({n.strip() for n in out.splitlines() if n.strip()})) or "unknown"
+
+
+def _check_same_gpu(out_dir: Path, gpu: str, heldout: bool) -> None:
+    """A held-out folder resumes only on the GPU its earlier runs used; a dev folder only warns.
+
+    Colab can hand out a different GPU after a disconnect (C4's first dev run got an L4), and
+    run time, and sometimes the answers, differ between GPUs.
+    """
+    logs_path = out_dir / "logs.jsonl"
+    logs = read_jsonl(logs_path) if logs_path.exists() else []
+    earlier = sorted({l.get("gpu", "not recorded") for l in logs} - {gpu})
+    if not earlier:
+        return
+    note = f"this folder's earlier runs used {', '.join(earlier)}, this machine has {gpu}"
+    if heldout:
+        raise SystemExit(f"held-out run refused: {note}. One held-out result must come from one GPU: "
+                         "switch the runtime back (Runtime > Change runtime type) and run again.")
+    print(f"WARNING: {note}; the report lists both")
 
 
 def get_model(name: str, host: str = "http://localhost:11434"):
@@ -219,8 +250,9 @@ def main(argv=None) -> None:
     else:
         cases = load_cases(args.split or "dev", args.family)
 
-    done = _prepare_resume(out_dir)
-    commit = code_commit()
+    done = _prepare_resume(out_dir)  # keeps only complete runs, so the GPU check sees only those
+    commit, gpu = code_commit(), gpu_name()
+    _check_same_gpu(out_dir, gpu, heldout=args.split == "heldout" and not args.dry_run)
     new_logs = []
     planned = [(case["case_id"], variant, config) for case in cases for variant in VARIANTS for config in configs]
     total = len(planned)
@@ -236,6 +268,7 @@ def main(argv=None) -> None:
                         continue
                     log = run_case(case, variant, config, make_model(), view)  # fresh model per run
                     log["code_commit"] = commit  # which code made this run (retro, 2026-11-28)
+                    log["gpu"] = gpu  # which GPU made it (retro, 2026-11-29)
                     logs.write(json.dumps(log) + "\n")
                     scores.write(json.dumps(score_run(log, case)) + "\n")
                     logs.flush(), scores.flush()  # survive a disconnect mid-batch
@@ -245,7 +278,7 @@ def main(argv=None) -> None:
                           f"{log['latency_s']:6.1f}s  error={log['error']}"
                           f"{_time_left(new_logs, total - finished)}", flush=True)
 
-    print(f"{len(new_logs)} new runs, {total - len(new_logs)} already done -> {out_dir} (code {commit[:12]})")
+    print(f"{len(new_logs)} new runs, {total - len(new_logs)} already done -> {out_dir} (code {commit[:12]}, GPU {gpu})")
     failed = sum(is_harness_error(l["error"]) for l in new_logs)
     if failed:
         print(f"WARNING: {failed} harness errors; rerun the same --out to retry")

@@ -329,3 +329,70 @@ def test_dev_and_dry_runs_skip_the_held_out_check(tmp_path, monkeypatch):
     run.main(["--dry-run", "--split", "heldout", "--configs", "C4", "--out", str(tmp_path / "d")])
     run.main(["--split", "dev", "--family", "suspicious_auth", "--configs", "C4", "--out", str(tmp_path / "v")])
     assert lines(tmp_path / "d" / "logs.jsonl") and lines(tmp_path / "v" / "logs.jsonl")
+
+
+# --- GPU: the C4 dev run landed on an L4; the held-out run must come from one GPU ---
+
+
+def _fake_nvidia_smi(tmp_path, monkeypatch, script):
+    import os
+    import sys
+    if sys.platform == "win32":
+        pytest.skip("the fake nvidia-smi is a shell script")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    tool = bin_dir / "nvidia-smi"
+    tool.write_text("#!/bin/sh\n" + script)
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ["PATH"])
+
+
+def test_every_log_line_records_the_gpu_nvidia_smi_names(tmp_path, monkeypatch, capsys):
+    _fake_nvidia_smi(tmp_path, monkeypatch, 'echo "NVIDIA L4"\n')
+    run.main(["--dry-run", "--out", str(tmp_path / "d")])
+    assert {l["gpu"] for l in lines(tmp_path / "d" / "logs.jsonl")} == {"NVIDIA L4"}
+    done_line = next(l for l in capsys.readouterr().out.splitlines() if " new runs, " in l)
+    assert done_line.endswith(", GPU NVIDIA L4)")
+
+
+def test_gpu_is_none_without_nvidia_smi_and_unknown_when_it_fails(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))   # no nvidia-smi anywhere (a laptop, CI)
+    assert run.gpu_name() == "none"
+    _fake_nvidia_smi(tmp_path, monkeypatch, "exit 9\n")   # a broken driver, say
+    assert run.gpu_name() == "unknown"
+
+
+def _disconnect(out, keep):
+    for name in ("logs.jsonl", "scores.jsonl"):
+        p = out / name
+        p.write_text("\n".join(p.read_text().splitlines()[:keep]) + "\n")
+
+
+def test_a_held_out_folder_resumes_only_on_the_gpu_it_started_on(tmp_path, monkeypatch):
+    _freeze_state(monkeypatch, tmp_path)
+    out, args = tmp_path / "h", HELDOUT + ["--configs", "B", "--out", str(tmp_path / "h")]
+    monkeypatch.setattr(run, "gpu_name", lambda: "NVIDIA A100-SXM4-40GB")
+    run.main(args)
+    _disconnect(out, keep=10)
+
+    monkeypatch.setattr(run, "gpu_name", lambda: "NVIDIA L4")   # Colab gave another GPU after the disconnect
+    with pytest.raises(SystemExit) as err:
+        run.main(args)
+    assert "NVIDIA A100-SXM4-40GB" in str(err.value) and "NVIDIA L4" in str(err.value)
+    assert len(lines(out / "logs.jsonl")) == 10   # nothing ran on the L4
+
+    monkeypatch.setattr(run, "gpu_name", lambda: "NVIDIA A100-SXM4-40GB")
+    run.main(args)
+    assert {l["gpu"] for l in lines(out / "logs.jsonl")} == {"NVIDIA A100-SXM4-40GB"}
+    assert len(lines(out / "logs.jsonl")) == 30
+
+
+def test_a_dev_folder_resumed_on_another_gpu_warns_and_goes_on(tmp_path, monkeypatch, capsys):
+    out, args = tmp_path / "v", ["--split", "dev", "--family", "suspicious_auth", "--out", str(tmp_path / "v")]
+    monkeypatch.setattr(run, "gpu_name", lambda: "NVIDIA A100-SXM4-40GB")
+    run.main(args)
+    _disconnect(out, keep=10)
+    monkeypatch.setattr(run, "gpu_name", lambda: "NVIDIA L4")
+    run.main(args)
+    assert "WARNING: this folder's earlier runs used NVIDIA A100-SXM4-40GB" in capsys.readouterr().out
+    assert {l["gpu"] for l in lines(out / "logs.jsonl")} == {"NVIDIA A100-SXM4-40GB", "NVIDIA L4"}
