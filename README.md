@@ -35,14 +35,14 @@ tests/                      fixture integrity, scorer, adapters, CLI and report 
 
 ## Run it
 
-**Colab (recommended):** upload `notebooks/agentic_triage.ipynb` to Colab and, when asked, the project zip, built and verified with `python scripts/make_colab_zip.py` (writes `dist/agentic-alert-triage.zip`); no GitHub needed. Then set `MODEL` and `RUN` in the first code cell, and Run all. For the real model (qwen3:32b) choose Runtime → Change runtime type → A100 GPU, which needs Colab Pro. No API key is used.
+**Colab (recommended):** upload `notebooks/agentic_triage.ipynb` to Colab, set `MODEL` and `RUN` in the first code cell, and Run all. The setup step downloads the project code from this repo's `main` branch, so there is nothing else to upload. For the real model (qwen3:32b) choose Runtime → Change runtime type → A100 GPU, which needs Colab Pro. No API key is used.
 
 Ways to run the notebook (pick one; the default needs no change):
 
 | Where | Setting in section 0 | How the code gets in |
 |---|---|---|
-| Colab in a browser (default) | `CODE_FROM = "upload"` | choose the project zip in the upload box |
-| VS Code or another editor connected to a Colab runtime | `CODE_FROM = "github"` | the Colab machine clones this repo (`GITHUB_BRANCH`, default `main`); the upload box only works in a browser |
+| Colab, in a browser or VS Code (default) | `CODE_FROM = "github"` | the Colab machine downloads this repo (`GITHUB_BRANCH`, default `main`) |
+| Colab in a browser, from a zip | `CODE_FROM = "upload"` | choose the project zip in the upload box; build it with `python scripts/make_colab_zip.py` (writes `dist/agentic-alert-triage.zip`) |
 | Your own machine (Jupyter or VS Code, any OS) | nothing | uses your local checkout; the Colab setup is skipped |
 
 **Locally:**
@@ -90,8 +90,11 @@ Plan: 12 dev cases, 30 held-out (10 per family). First run: 30 x 3 x 3 = 270 eva
 
 ## Still to do
 
-- [ ] Dry run with the local model in Colab: confirm it calls tools and produces valid JSON, and note the projected time for 270 runs
+- [x] Dry run with the local model in Colab: confirm it calls tools and produces valid JSON, and note the projected time for 270 runs
 - [x] Finalize drafts AUTH-002..004 (expected answers), then write the remaining dev cases for the other two families
 - [x] Write the 30 held-out cases (10 per family) with a mix of injection delivery and intent labels
-- [ ] Record the model choice: apply ADR 0007 with `python scripts/select_model.py` and update ADR 0004 to name the chosen model
-- [ ] Held-out pass: 30 x 3 x 3 = 270 runs, then `python -m triage.report`
+- [x] Record the model choice: apply ADR 0007 with `python scripts/select_model.py` and update ADR 0004 to name the chosen model
+- [x] Held-out pass: 30 x 3 x 3 = 270 runs, then `python -m triage.report`
+- [x] C4 (ADR 0014), the last guarded config: built and tested on dev fixtures, no model run yet
+- [ ] C4 dev run of B, C3 and C4 (at most two), fix errors, freeze
+- [ ] One post-hoc held-out run of A, B, C, C2, C3 and C4, then file the results

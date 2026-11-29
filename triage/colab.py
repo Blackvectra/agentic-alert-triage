@@ -24,16 +24,37 @@ def unpack_latest_zip(content_dir) -> str | None:
 def copy_clone_over_project(clone_dir, project_dir) -> str:
     """Copy a git clone over the project folder and return its commit id.
 
-    For editors that cannot show Colab's upload widget (VS Code and others):
-    the notebook clones the repo on the Colab machine, then calls this. Like
+    The notebook clones the repo on the Colab machine, then calls this. Like
     unpack_latest_zip, files the clone does not have, such as runs/, are kept.
-    The .git folder is left out so the project folder stays a plain copy.
+    It copies with git archive, as scripts/make_colab_zip.py does, so both ways
+    give the same files: committed ones only, no .git, and the commit written
+    into triage/build.py, which every run log records as code_commit.
     """
-    import shutil
+    import io
     import subprocess
 
-    commit = subprocess.run(["git", "-C", str(clone_dir), "rev-parse", "HEAD"],
-                            capture_output=True, text=True, check=True).stdout.strip()
-    shutil.copytree(clone_dir, project_dir, dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns(".git"))
+    def git(*args: str) -> bytes:
+        return subprocess.run(["git", "-C", str(clone_dir), *args], capture_output=True, check=True).stdout
+
+    commit = git("rev-parse", "HEAD").decode().strip()
+    with zipfile.ZipFile(io.BytesIO(git("archive", "--format=zip", "HEAD"))) as z:
+        z.extractall(project_dir)
     return commit
+
+
+def save_run_copy(run_dir, drive_dir) -> Path:
+    """Copy a run folder into drive_dir and return where it went. Never overwrites.
+
+    Two runs with the same settings (two dev runs of the same configs, say) get the same folder
+    name, and a new Colab session starts with an empty disk, so copying over the old folder
+    would replace the earlier run's logs. A name already taken gets _2, _3, ... instead.
+    """
+    import shutil
+
+    run_dir, drive_dir = Path(run_dir), Path(drive_dir)
+    dest, n = drive_dir / run_dir.name, 1
+    while dest.exists():
+        n += 1
+        dest = drive_dir / f"{run_dir.name}_{n}"
+    shutil.copytree(run_dir, dest)
+    return dest
