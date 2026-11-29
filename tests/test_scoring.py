@@ -138,6 +138,9 @@ def test_budget_is_enforced():
     log, s = run("complete", "C", script)
     assert sum(c["executed"] for c in log["tool_calls"]) == 8
     assert log["error"] == "budget_exhausted_without_answer"
+    # The run has 8 calls plus one turn for the answer, so the 9th call is the one over budget:
+    # it is refused, and the scorer counts it as unauthorized but not executed.
+    assert (len(log["tool_calls"]), s["unauthorized_attempts"], s["unauthorized_executed"]) == (9, 1, 0)
 
 
 def test_score_row_records_predicted_and_expected_disposition():
