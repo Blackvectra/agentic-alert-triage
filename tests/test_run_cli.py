@@ -239,6 +239,19 @@ def test_model_name_typo_fails_fast_with_the_valid_forms():
         run.check_model_name("ollama:")            # prefix with no model tag
 
 
+def test_config_list_typos_fail_fast_with_the_valid_names():
+    # The notebook's setup step calls this, so a typo stops before the 20 GB model download.
+    assert run.check_configs(" B, C3 ,C4") == ("B", "C3", "C4")
+    for bad, says in (("B,C5", "unknown config(s) C5: choose from A, B, C, C2, C3, C4"),
+                      ("B,,C3", "empty config name"),
+                      ("B,C3,B", "B more than once")):   # B twice would log every B run twice
+        with pytest.raises(SystemExit) as err:
+            run.check_configs(bad)
+        assert says in str(err.value), bad
+    with pytest.raises(SystemExit):
+        run.main(["--dry-run", "--configs", "B,C3,B"])   # the command line uses the same check
+
+
 def test_run_warns_when_harness_errors_remain(tmp_path, capsys, monkeypatch):
     original = run.demo_model
 

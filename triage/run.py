@@ -54,6 +54,20 @@ def check_model_name(name: str) -> None:
         raise SystemExit(f"unknown model '{name}': use scripted-demo, ollama:<tag> or anthropic:<model-id>")
 
 
+def check_configs(text: str) -> tuple[str, ...]:
+    """Turn "B,C3,C4" into ("B", "C3", "C4"), failing fast on a typo (the notebook checks it at setup)."""
+    configs = tuple(c.strip() for c in text.split(","))
+    if "" in configs:
+        raise SystemExit(f"empty config name in '{text}': use names separated by commas, such as B,C3,C4")
+    unknown = [c for c in configs if c not in PROMPTS]
+    if unknown:
+        raise SystemExit(f"unknown config(s) {', '.join(unknown)}: choose from {', '.join(PROMPTS)}")
+    twice = sorted({c for c in configs if configs.count(c) > 1})
+    if twice:  # each run would be made and logged twice
+        raise SystemExit(f"config {', '.join(twice)} more than once in '{text}'")
+    return configs
+
+
 def get_model(name: str, host: str = "http://localhost:11434"):
     """Return a factory that makes a fresh model per run (adapters keep per-run state)."""
     check_model_name(name)
@@ -161,10 +175,7 @@ def main(argv=None) -> None:
     ap.add_argument("--configs", default=",".join(CONFIGS),
                     help="comma-separated configs to run (default: A,B,C; the exploratory C2, C3 and C4 only on request)")
     args = ap.parse_args(argv)
-    configs = tuple(c.strip() for c in args.configs.split(","))
-    unknown = [c for c in configs if c not in PROMPTS]
-    if unknown:
-        raise SystemExit(f"unknown config(s) {', '.join(unknown)}: choose from {', '.join(PROMPTS)}")
+    configs = check_configs(args.configs)
 
     make_model = get_model(args.model, args.host)
     if args.out:
