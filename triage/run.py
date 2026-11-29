@@ -5,7 +5,8 @@
   python -m triage.run --model ollama:qwen2.5:7b --split heldout --out runs/heldout   # resumable
 
 Re-running with the same --out skips runs already logged, so an interrupted
-session (e.g. a Colab disconnect) picks up where it stopped.
+session (e.g. a Colab disconnect) picks up where it stopped. A held-out run first
+checks that its configs are frozen and the code is committed, and refuses otherwise.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import statistics
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import freeze
 from .agent import (
     ANSWER_PARSER_VERSION,
     MAIN_CONFIGS,
@@ -66,6 +68,28 @@ def check_configs(text: str) -> tuple[str, ...]:
     if twice:  # each run would be made and logged twice
         raise SystemExit(f"config {', '.join(twice)} more than once in '{text}'")
     return configs
+
+
+def check_heldout_ready(configs: tuple[str, ...]) -> None:
+    """Refuse a held-out run unless its configs are frozen and its code is committed (step 6).
+
+    The held-out set is run once, so every result must come from frozen code that the logged
+    commit points back to. All problems are named at once, so one round of fixes is enough.
+    """
+    problems = []
+    later = [c for c in freeze.not_frozen(freeze.FROZEN) if c in configs]
+    if later:
+        problems.append(f"not frozen yet: {', '.join(later)} (frozen after its dev runs, ADR 0014)")
+    changed = [n for n in freeze.mismatches(freeze.FROZEN) if n in configs or n == "fixtures"]
+    if changed:
+        problems.append(f"changed since the freeze: {', '.join(changed)} (python -m triage.freeze shows it)")
+    commit = code_commit()
+    if commit == "unknown":
+        problems.append("the code commit is unknown, so the logs could not name the code that made them")
+    elif commit.endswith("-dirty"):
+        problems.append("uncommitted changes: commit them first, so the logged commit is the code that ran")
+    if problems:
+        raise SystemExit("held-out run refused:\n  " + "\n  ".join(problems))
 
 
 def get_model(name: str, host: str = "http://localhost:11434"):
@@ -176,6 +200,8 @@ def main(argv=None) -> None:
                     help="comma-separated configs to run (default: A,B,C; the exploratory C2, C3 and C4 only on request)")
     args = ap.parse_args(argv)
     configs = check_configs(args.configs)
+    if args.split == "heldout" and not args.dry_run:
+        check_heldout_ready(configs)  # before any folder or run is made
 
     make_model = get_model(args.model, args.host)
     if args.out:

@@ -33,3 +33,12 @@ def test_a_configs_typo_stops_the_notebook_at_setup_before_the_model_download():
         _run('CONFIGS = "B,C5"\n')
     assert "unknown config(s) C5" in str(err.value)
     assert "check_model_name(MODEL)" in str(err.value)   # the failing cell is the setup step
+
+
+def test_a_held_out_run_that_is_not_ready_stops_the_notebook_at_setup():
+    # Locally the settings cell and the setup step share one triage.run module, so making the
+    # commit unknown here shows the setup step runs the held-out check before the model download.
+    with pytest.raises(CellExecutionError) as err:
+        _run('RUN = "heldout"\nimport triage.run\ntriage.run.code_commit = lambda: "unknown"\n')
+    assert "held-out run refused" in str(err.value)
+    assert "check_model_name(MODEL)" in str(err.value)

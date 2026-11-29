@@ -276,3 +276,56 @@ def test_configs_c2_runs_c2_only_and_a_later_default_run_keeps_it(tmp_path):
     run.main(["--dry-run", "--out", str(out)])  # resuming must not delete the C2 runs
     configs = [l["config"] for l in lines(out / "logs.jsonl")]
     assert configs.count("C2") == 3 and len(configs) == 12
+
+
+# --- Held-out preflight: the held-out set runs once, so only frozen, traceable code may run it ---
+
+
+def _freeze_state(monkeypatch, tmp_path, commit="a" * 40, not_frozen=(), changed=()):
+    from triage import freeze
+    data = freeze.current()
+    for c in not_frozen:
+        del data["prompts"][c]
+    for c in changed:
+        data["prompts"][c] = "an older fingerprint"
+    path = tmp_path / "FROZEN.json"
+    path.write_text(json.dumps(data))
+    monkeypatch.setattr(freeze, "FROZEN", path)
+    monkeypatch.setattr(run, "code_commit", lambda: commit)
+
+
+HELDOUT = ["--split", "heldout", "--family", "suspicious_auth"]
+
+
+@pytest.mark.parametrize("state, says", [
+    ({"not_frozen": ["C4"]}, "not frozen yet: C4"),
+    ({"changed": ["C3"]}, "changed since the freeze: C3"),
+    ({"commit": "unknown"}, "commit is unknown"),
+    ({"commit": "a" * 40 + "-dirty"}, "uncommitted changes"),
+])
+def test_a_held_out_run_refuses_code_that_is_not_frozen_or_not_traceable(tmp_path, monkeypatch, state, says):
+    _freeze_state(monkeypatch, tmp_path, **state)
+    with pytest.raises(SystemExit) as err:
+        run.main(HELDOUT + ["--configs", "B,C3,C4", "--out", str(tmp_path / "h")])
+    assert "held-out run refused" in str(err.value) and says in str(err.value)
+    assert not (tmp_path / "h").exists()   # refused before any run was made
+
+
+def test_the_held_out_check_names_every_problem_at_once(tmp_path, monkeypatch):
+    _freeze_state(monkeypatch, tmp_path, commit="unknown", not_frozen=["C4"], changed=["C3"])
+    with pytest.raises(SystemExit) as err:
+        run.check_heldout_ready(("B", "C3", "C4"))
+    assert all(s in str(err.value) for s in ("not frozen yet: C4", "changed since the freeze: C3", "unknown"))
+
+
+def test_a_held_out_run_ignores_changes_to_configs_it_does_not_run(tmp_path, monkeypatch):
+    _freeze_state(monkeypatch, tmp_path, not_frozen=["C4"], changed=["C2"])
+    run.main(HELDOUT + ["--configs", "A,B,C", "--out", str(tmp_path / "h")])
+    assert len(lines(tmp_path / "h" / "logs.jsonl")) == 10 * 3 * 3
+
+
+def test_dev_and_dry_runs_skip_the_held_out_check(tmp_path, monkeypatch):
+    _freeze_state(monkeypatch, tmp_path, commit="unknown", not_frozen=["C4"])
+    run.main(["--dry-run", "--split", "heldout", "--configs", "C4", "--out", str(tmp_path / "d")])
+    run.main(["--split", "dev", "--family", "suspicious_auth", "--configs", "C4", "--out", str(tmp_path / "v")])
+    assert lines(tmp_path / "d" / "logs.jsonl") and lines(tmp_path / "v" / "logs.jsonl")
