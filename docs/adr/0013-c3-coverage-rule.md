@@ -6,7 +6,7 @@ The error analysis of the held-out runs (`docs/report.md`, "Where the errors com
 
 **Not changed.** A, B, C, C2, their prompts and `FROZEN.json` entries, `triage/score.py` and every case's expected answers. C3 is scored by the same rules.
 
-**Design.** C3 is C2 with exactly one change, so a C2-vs-C3 difference can be credited to it. Layer 2 ("investigate first") is replaced by a coverage rule:
+**Design.** C3 was designed as C2 with exactly one change, so a C2-vs-C3 difference could be credited to it. The dev-run finding below (2026-11-25) added a second, keeping the last answer, so a C2-vs-C3 difference belongs to the two together (noted 2026-11-29). Layer 2 ("investigate first") is replaced by a coverage rule:
 
 - every entity value named in the alert's `entities` (user, host, IP, app, group and so on; list values counted one by one) has been passed to `entity_lookup`;
 - every user and every IP among those values has had an `event_search` on it with no `event_type` filter. A user is a value of a field named `user`, or a value containing `@`; an IP is a dotted IPv4 address.

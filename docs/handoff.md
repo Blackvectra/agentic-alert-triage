@@ -27,6 +27,7 @@ Phase 1 (the EE 672 submission). Steps 1–7 are done: dev runs, report metrics,
    - the dev-run fixes in ADR 0010, and that the `host` fix did not hold;
    - ADR 0011's threshold and that it was set after dev run 3;
    - the limitations listed in notebook section 8;
+   - once C3 and C4 have sections: that the configs stack (C3 is C2 plus two changes, the coverage rule and keeping the last answer, ADR 0013; C4 is C3 plus four guards at once), so C4 against C credits everything added since C; and ADR 0014's limits: guard 3 and most of the safety rule hold by construction, the duplicate check is exact while the tools ignore case, and a capped run can end above 32,000 tokens;
    - the tooling rough edges the user chose to leave: the lock file does not install on Python 3.11; `--family` with an unknown name runs nothing and still exits 0; the report without its extra packages fails with a bare `ModuleNotFoundError`; several file reads and writes don't set `encoding=`.
 9. Package the submission. Still needed from the user: the rubric and the due date.
 
