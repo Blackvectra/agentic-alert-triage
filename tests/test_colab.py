@@ -94,3 +94,15 @@ def test_the_run_folder_is_named_by_run_model_configs_and_commit():
     assert run_folder_name("heldout", "ollama:qwen3:32b", ("A", "B", "C"), commit) == "heldout_ollama-qwen3-32b_733b41b"
     assert run_folder_name("dry-run", "scripted-demo", ("B",), commit + "-dirty") == "dry-run_scripted-demo_B_733b41b-dirty"
     assert run_folder_name("dev", "scripted-demo", ("A", "B", "C"), "unknown") == "dev_scripted-demo_unknown"
+
+
+def test_the_readme_opens_the_notebook_in_colab_from_main_of_the_repo_it_clones():
+    import re
+    root = Path(__file__).resolve().parent.parent
+    link = re.search(r"https://colab\.research\.google\.com/github/([\w.-]+/[\w.-]+)/blob/main/(\S+\.ipynb)",
+                     (root / "README.md").read_text(encoding="utf-8"))
+    assert link, "README.md has no Open in Colab link"
+    repo, notebook = link.groups()
+    assert (root / notebook).is_file()
+    # The notebook's setup step downloads the code from the same repo.
+    assert f"https://github.com/{repo}" in (root / notebook).read_text(encoding="utf-8")

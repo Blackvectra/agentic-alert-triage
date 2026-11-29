@@ -35,7 +35,7 @@ tests/                      fixture integrity, scorer, adapters, CLI and report 
 
 ## Run it
 
-**Colab (recommended):** upload `notebooks/agentic_triage.ipynb` to Colab, set `MODEL` and `RUN` in the first code cell, and Run all. The setup step downloads the project code from this repo's `main` branch, so there is nothing else to upload. For the real model (qwen3:32b) choose Runtime → Change runtime type → A100 GPU, which needs Colab Pro. No API key is used.
+**Colab (recommended):** [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Blackvectra/agentic-alert-triage/blob/main/notebooks/agentic_triage.ipynb) opens the notebook from `main`. Set `MODEL`, `RUN` and `CONFIGS` in the first code cell, and Run all. The setup step downloads the project code from this repo's `main` branch, so there is nothing else to upload. With `SAVE_TO_DRIVE = True` (the default) each run is written straight to `My Drive/ee672_runs/`, in a folder named by run, model, configs and commit. For the real model (qwen3:32b) choose Runtime → Change runtime type → A100 GPU, which needs Colab Pro. No API key is used.
 
 Ways to run the notebook (pick one; the default needs no change):
 
