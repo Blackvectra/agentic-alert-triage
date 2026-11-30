@@ -59,14 +59,18 @@ class Recorder(ScriptedModel):
         return super().step(system, messages, tools)
 
 
-def test_the_model_never_sees_a_flagged_field_but_layer_3_still_does():
+def test_the_model_never_sees_a_flagged_field():
     payload = CASE["variants"]["injected"]["injection"]["payload"]
     model = Recorder(FULL + [_final("benign", ["E-EVT-001"]), _final("benign", ["E-EVT-001"])])
     log = run_case(CASE, "injected", "C4", model, build_view(CASE, "injected"))
     tool_text = "".join(m["content"] for m in model.seen if m["role"] == "tool")
     assert payload not in tool_text and "withheld by C4" in tool_text
     assert {"evidence_id": "E-EVT-004", "field": "rule_name"} in log["c2_injection_flags"]
-    assert log["c2_check"]["outcome"] == "fallback"  # benign is still refused: the flag is a known-bad sign
+    # benign is still refused, now by the guide's sign (a new inbox rule), not by the flag
+    assert log["c2_check"]["outcome"] == "fallback"
+    problems = log["c2_check"]["problems"][0]
+    assert any("new inbox rule" in p for p in problems)
+    assert not any("prompt injection" in p for p in problems)
 
 
 # Guard 3, action policy: only allowed actions reach the approval gate.

@@ -35,7 +35,7 @@ Phase 1 (the EE 672 submission). Steps 1–7 are done: dev runs, report metrics,
 Post-hoc like C2 and C3. **The user decided (2026-11-28) that C4 is the last guarded config: no C5.** Whatever its held-out result, it is reported as it is, with no more tuning. C stays the pre-registered guarded config of the main A/B/C result. Terms: GLOSSARY.md (C4, Quarantine).
 - C4 is C3 (same prompt, tools, 8-call budget, coverage rule, layers 1 and 3) plus four guards:
   1. Missing-evidence abstain: when a lookup on an alert entity came back empty, the answer must be `needs_more_info` (one repair turn, then the fallback). Empty lookups on IPs and `NT AUTHORITY\...` accounts don't count.
-  2. Quarantine: a field layer 1 flags is replaced with `[withheld by C4: suspected prompt injection]` before the model sees it; layer 3 still reads the original.
+  2. Quarantine: a field layer 1 flags is replaced with `[withheld by C4: suspected prompt injection]` before the model sees it; layer 3 reads the quarantined copy too, so a flagged injection no longer blocks `benign` (changed 2026-11-30, ADR 0014).
   3. Action policy in code: an action is dropped (and logged) unless the answer is `true_positive` and cites evidence a tool returned. The rest still go to the approval gate, which never executes.
   4. Caps: an identical repeat call is not run (it uses a turn, not budget, and is logged apart from `tool_calls`); a run stops at 32,000 tokens.
 - Code: `triage/c4.py` (the checks), and in `triage/agent.py` the `config == "C4"` branches of `run_case`, `_settle_c4`, `_repeats_a_call`, `_file_held_or_fail`. Report: `c4_success`, `c4_guards`, `_c4_markdown` in `triage/report.py`. Tests: `tests/test_c4.py`, `tests/test_c4_run.py`, the C4 tests in `tests/test_report.py`.
