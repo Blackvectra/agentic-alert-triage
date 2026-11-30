@@ -83,6 +83,11 @@ Post-hoc like C2. C3 is C2 with layer 2 replaced: an answer is pushed back (at m
   - Checked and left alone: `useful_answer_rate` already drops harness errors, so the C3 rule uses the same rows throughout; `records=()` defaults are used by tests; log fields stay `c2_*` because old logs and the report read them.
 - The re-run of C2 and C3 after these fixes became part of the one held-out session with A, B, C, C2, C3 and C4 (ADR 0014), filed as a post-hoc re-run of the new code next to the old results, which stay.
 
+## C4: the last guarded config (ADR 0014)
+Post-hoc like C2 and C3; the plan and the guards are in the handoff.
+- Dev run 1 (2026-11-28): L4, from the zip of `333e175`, C4 fingerprint `d8088aac98`. The notebook defaults at that commit were RUN `dev`, CONFIGS `B,C3,C4` (108 runs). The user reported a restart during it. Its output was lost before anyone checked it (user, 2026-11-30; a search of the user's Drive found no logs), so how many runs finished, and whether any hit a harness error, is unknown. Nothing was changed because of it. At that commit the notebook copied the run folder to Drive only in its last cell; writing straight to Drive came later (`5764b7e`).
+- Whether dev run 1 counts toward ADR 0014's limit of 2 dev runs is open. It matters only if dev run 2 needs another run, and the user decides then. C2's dev run 1 did not count (above), but that one was checked and had crashed; this one was never seen.
+
 ## Settled decisions (were open in the handoff)
 - Leave the `host` argument problem as it is and report it, or make one more change and dev run? Settled 2026-11-23: leave it and report it (step 6 above).
 - Tighten the fallback rule if qwen3:32b fails, for example to `qwen3:30b-a3b`? Not needed: qwen3:32b passed the dev check and ran every held-out run.

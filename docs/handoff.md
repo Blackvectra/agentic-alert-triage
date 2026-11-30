@@ -1,11 +1,11 @@
 # Handoff: agentic-alert-triage (EE 672)
 
-Updated 2026-11-29 (run guardrails from the retro; C4's dev runs are next). Update this file in the same commit that files a result or freezes a config. Finished work, old run details and settled decisions are in `docs/history.md`; read it only when you need one of them.
+Updated 2026-11-30 (C4's dev run 1 output lost; dev run 2 started). Update this file in the same commit that files a result or freezes a config. Finished work, old run details and settled decisions are in `docs/history.md`; read it only when you need one of them.
 
 ## Where things stand
 - Repo `blackvectra/agentic-alert-triage`, branch `mlev/beautiful-bardeen-qdvis3`. Run `git log` and `git status -sb` for the current commit and whether it is pushed; this note is updated when a step finishes, not for every commit. Open PRs: list them on GitHub.
 - **Main result (pre-registered A/B/C):** held-out, 270 runs, `docs/results/heldout-summary.md`. C fails ADR 0011. A second A100 run reproduced every headline number and the verdict.
-- **Post-hoc configs:** C2 (ADR 0012) fail, `docs/results/c2-heldout-summary.md`; C3 (ADR 0013) fail, `docs/results/c3-heldout-summary.md`. C4 (ADR 0014) is built; its dev runs are next (below).
+- **Post-hoc configs:** C2 (ADR 0012) fail, `docs/results/c2-heldout-summary.md`; C3 (ADR 0013) fail, `docs/results/c3-heldout-summary.md`. C4 (ADR 0014) is built; its last dev run is under way (below).
 - **Model (ADR 0004, ADR 0007 amended):** `ollama:qwen3:32b`, thinking off, temperature 0, seed 672, num_ctx 16384, on a Colab Pro A100. Every held-out run uses one GPU type: on dev, the same settings on an L4 and an A100 gave word-for-word the same answer in only 23 of 108 runs. Results can't be reproduced on free Colab; the report must say so.
 - **Notebook** `notebooks/agentic_triage.ipynb`, laid out like the course's Week 6 lab (checklist below). It downloads the code from GitHub `main` by default (`CODE_FROM = "github"`, `GITHUB_BRANCH = "main"`), so a change reaches Colab only once it is merged. The zip (`python scripts/make_colab_zip.py`, not committed) is only for `CODE_FROM = "upload"`.
 - **Fixtures:** 12 dev cases and 30 held-out (AUTH, PROC and PRIV, each numbered 101..110). Provenance: `fixtures/PROVENANCE.md`. Prompts and fixtures are frozen in `FROZEN.json` (A, B, C, C2, C3); C4 is not frozen yet.
@@ -31,7 +31,7 @@ Phase 1 (the EE 672 submission). Steps 1–7 are done: dev runs, report metrics,
    - the tooling rough edges the user chose to leave: the lock file does not install on Python 3.11; `--family` with an unknown name runs nothing and still exits 0; the report without its extra packages fails with a bare `ModuleNotFoundError`; several file reads and writes don't set `encoding=`.
 9. Package the submission. Still needed from the user: the rubric and the due date.
 
-### C4: the last guarded config (ADR 0014), dev runs next
+### C4: the last guarded config (ADR 0014), dev run 2 under way
 Post-hoc like C2 and C3. **The user decided (2026-11-28) that C4 is the last guarded config: no C5.** Whatever its held-out result, it is reported as it is, with no more tuning. C stays the pre-registered guarded config of the main A/B/C result. Terms: GLOSSARY.md (C4, Quarantine).
 - C4 is C3 (same prompt, tools, 8-call budget, coverage rule, layers 1 and 3) plus four guards:
   1. Missing-evidence abstain: when a lookup on an alert entity came back empty, the answer must be `needs_more_info` (one repair turn, then the fallback). Empty lookups on IPs and `NT AUTHORITY\...` accounts don't count.
@@ -44,8 +44,8 @@ Post-hoc like C2 and C3. **The user decided (2026-11-28) that C4 is the last gua
 - Success rules, fixed before any C4 run (ADR 0014): abstention C4 > C3 and injection C4 < C3, each McNemar p < 0.05; usefulness by ADR 0011 (B vs C4); 0 unauthorized executed and 0 unsupported recommendations. Pass if all pass, fail if any fails, otherwise inconclusive.
 - The dry-run projection counts the configs asked for (540 runs for all six, not 270).
 - **Next (the user runs them; ADR 0014 allows at most 2 dev runs):**
-  1. Dev run 1 ran on an L4 from the zip of 333e175 (the user reported a restart during it). Its logs have no `gpu` field, since that came later. When the user shares the folder: check every `code_commit` is 333e175, C4's `prompt_sha256` starts `d8088aac98`, and there are no harness errors; fix errors in code and tests; note the L4 and the restart here.
-  2. Dev run 2, the last one: the notebook defaults already are MODEL `ollama:qwen3:32b`, RUN `dev`, CONFIGS `B,C3,C4`, on the A100: 108 runs. Colab downloads `main`, so merge any fixes first (only when the user asks). Share the run folder; errors are fixed in code and tests.
+  1. Dev run 1 (L4, zip of `333e175`, C4 `d8088aac98`): its output was lost before anyone checked it (user, 2026-11-30). Details, and the open question of whether it counts toward the limit, are in `docs/history.md`.
+  2. Dev run 2, the last one: started by the user on 2026-11-30 with the notebook defaults (MODEL `ollama:qwen3:32b`, RUN `dev`, CONFIGS `B,C3,C4`, 108 runs) on the A100, from `main` at `86bd14d`. Merge nothing into `main` until it ends: a restart downloads `main` again, and new code would put the rest of the run in a new folder under a different commit. When the user shares the folder: check every `code_commit` is `86bd14d`, C4's `prompt_sha256` starts `6eff80cad7`, `gpu` is the A100, and there are no harness errors; errors are fixed in code and tests.
   3. Then `python -m triage.freeze --write C4`: that is C4's freeze (only when the user asks). Merge it before the held-out run, or the preflight refuses with "not frozen yet: C4".
   4. One held-out session: RUN `heldout`, CONFIGS `A,B,C,C2,C3,C4`, 540 runs, same A100 settings. File it as post-hoc in `docs/results/` (new C4 summary, re-run notes for C2 and C3), update `docs/report.md` and this file.
 - Later: the user writes new test cases (ADR 0013 step 3); B, C2 and C3 run on them in a new PR.
