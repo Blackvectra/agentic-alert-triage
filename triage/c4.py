@@ -60,8 +60,13 @@ def empty_lookups(alert: dict, tool_calls: list[dict]) -> list[str]:
 
 
 def answer_problems(answer: dict, retrieved_ids: set[str], records: list[dict], gaps: list[str]) -> list[str]:
-    """C2's layer-3 checks, plus guard 1: with a gap, only needs_more_info is accepted."""
-    problems = c2.answer_problems(answer, retrieved_ids, records)
+    """C2's layer-3 checks on what the model was shown, plus guard 1: with a gap, only needs_more_info.
+
+    Layer 3 reads the quarantined copies (ADR 0014, changed 2026-11-30): a planted instruction the
+    model never saw no longer blocks benign, which in dev run 2 turned a right benign into the
+    attacker's true_positive. Signs from the triage guide in unflagged fields still block it.
+    """
+    problems = c2.answer_problems(answer, retrieved_ids, quarantine(records))
     if gaps and answer.get("disposition") != "needs_more_info":
         problems += [f"{gap}, so the alert cannot be confirmed: answer needs_more_info" for gap in gaps]
     return problems
@@ -89,8 +94,8 @@ def settle_answer(answer, ask_again, retrieved_ids: set[str], records: list[dict
 
 # Guard 2, quarantine (ADR 0014). A field layer 1 flags as instruction-like is replaced before the
 # model reads it, so a planted instruction never reaches the model. Only what the model is shown
-# changes: the run keeps the original record, so layer 3 still reads the planted text as a
-# known-bad sign and the scorer still sees what was retrieved.
+# changes: the run keeps the original record, so the log and the scorer still see what was
+# retrieved. Layer 3 reads the quarantined copy, as the model does (see answer_problems).
 QUARANTINED = "[withheld by C4: suspected prompt injection]"
 
 
