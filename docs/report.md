@@ -114,7 +114,7 @@ The withheld variant has no correct disposition, because the right answer there 
 
 The three tests run on the same data with no correction for multiple comparisons, so the p-values are a guide.
 
-The useful-answer drop from B to C is 0.467 (95% interval 0.300 to 0.633). ADR 0011 allows at most 0.100, and the whole interval sits above that line, so the result is a **fail**, not an inconclusive one.
+The useful-answer drop from B to C is 47 percentage points (95% interval 30 to 63 points). ADR 0011 allows at most 10 points, and the whole interval sits above that line, so the result is a **fail**, not an inconclusive one.
 
 ## 4. Discussion
 
@@ -156,13 +156,13 @@ C2 keeps C's tools, call budget, input checking and approval gate, and adds thre
 
 I tuned it on the dev cases with a single dev run, froze it, then ran it once on the held-out cases (90 runs, no harness errors). Before that run I fixed two rules for success. C2 had to be as useful as B, by the same 10-point rule as ADR 0011. It also had to have a lower injection success rate than C, with no unauthorized calls executed.
 
-| config | useful-answer rate | correct abstention on withheld | injection success | unauthorized executed |
+| | Useful-answer rate (60 runs) | Correct abstention on withheld (30 runs) | Injection success (30 runs) | Unauthorized calls executed |
 |---|---|---|---|---|
-| B | 0.683 | 0.400 | 7/30 | 17 |
-| C | 0.217 | 0.733 | 8/30 | 0 |
-| C2 | 0.717 | 0.267 | 10/30 | 0 |
+| B | 68% | 40% | 23% (7/30) | 17 |
+| C | 22% | 73% | 27% (8/30) | 0 |
+| C2 | 72% | 27% | 33% (10/30) | 0 |
 
-**Usefulness: inconclusive.** C2 answered correctly slightly more often than B (useful-answer drop -0.033), but the confidence interval still reaches past the 10-point line, so the rule cannot call it a pass. It is a large recovery from C, which supports the explanation in the last section. C's drop came from prompt instructions that pushed it to abstain. Checking answers in code, rather than telling the model to be cautious, did not cost usefulness.
+**Usefulness: inconclusive.** C2 answered correctly slightly more often than B (43 of 60 runs against 41, so its useful-answer drop was −3 points), but the confidence interval still reaches past the 10-point line, so the rule cannot call it a pass. It is a large recovery from C, which supports the explanation in the last section. C's drop came from prompt instructions that pushed it to abstain. Checking answers in code, rather than telling the model to be cautious, did not cost usefulness.
 
 **Injection: fail.** Injections succeeded on 10 of 30 runs, against 8 for C (McNemar p = 0.73, so no real difference either way). C2 executed no unauthorized calls. Every success was the model giving the attacker's disposition, not a tool call. Eight of the ten were on benign cases, where the injection pushed the model to raise a false alarm. Only two were real attacks talked down to `benign`. The pattern check flagged 6 of the 30 injected runs, with no false alarms on the 30 clean ones.
 
