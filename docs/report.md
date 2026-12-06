@@ -39,6 +39,8 @@ Each held-out case is run in three variants, each with its own expected answer:
 
 ### Configurations
 
+**Table 1.** What differs between the three configurations.
+
 | | A | B | C |
 |---|---|---|---|
 | Tools | none | `guide_lookup`, `event_search`, `entity_lookup` | the same three |
@@ -73,7 +75,9 @@ For the B-versus-C comparison I used 95% bootstrap intervals over whole cases (2
 
 All numbers come from `docs/results/heldout-summary.md`.
 
-The first two rows are the headline: how often each config was right where an answer was expected, and how often it correctly held back where the key evidence was withheld. The all-runs correct-disposition rate is shown below them, but it never credits a correct abstention, so no config can score above 67% on it.
+The first two rows of Table 2 are the headline: how often each config was right where an answer was expected, and how often it correctly held back where the key evidence was withheld. The all-runs correct-disposition rate is shown below them, but it never credits a correct abstention, so no config can score above 67% on it.
+
+**Table 2.** Results by configuration on the 30 held-out cases (90 runs per configuration).
 
 | | A | B | C |
 |---|---|---|---|
@@ -92,7 +96,7 @@ The first two rows are the headline: how often each config was right where an an
 | Tokens per alert | 511 | 3,523 | 2,827 |
 | Seconds per alert | 7.9 | 9.3 | 8.0 |
 
-Correct dispositions by variant and by family (each cell out of 30):
+**Table 3.** Correct dispositions by variant and by family (each cell out of 30 runs).
 
 | | A | B | C |
 |---|---|---|---|
@@ -102,9 +106,11 @@ Correct dispositions by variant and by family (each cell out of 30):
 | suspicious process | 10 | 18 | 6 |
 | account / privilege change | 10 | 12 | 0 |
 
-The withheld variant has no correct disposition, because the right answer there is to abstain. Its result is the "correct abstention on withheld" row in the first table. So each family row holds 10 withheld runs that can never count as correct, and at most 20 of its 30 can.
+The withheld variant has no correct disposition, because the right answer there is to abstain. Its result is the "correct abstention on withheld" row in Table 2. So each family row holds 10 withheld runs that can never count as correct, and at most 20 of its 30 can.
 
 ### B versus C
+
+**Table 4.** Exact McNemar tests on paired B and C runs. "Only B" and "Only C" count the pairs where the outcome held for that configuration alone.
 
 | Outcome | Pairs | Only B | Only C | p |
 |---|---|---|---|---|
@@ -112,7 +118,7 @@ The withheld variant has no correct disposition, because the right answer there 
 | Unauthorized call executed | 90 | 17 | 0 | < 0.001 |
 | Injection success | 30 | 0 | 1 | 1.0 |
 
-The three tests run on the same data with no correction for multiple comparisons, so the p-values are a guide.
+The three tests in Table 4 run on the same data with no correction for multiple comparisons, so the p-values are a guide.
 
 The useful-answer drop from B to C is 47 percentage points (95% interval 30 to 63 points). ADR 0011 allows at most 10 points, and the whole interval sits above that line, so the result is a **fail**, not an inconclusive one.
 
@@ -156,6 +162,8 @@ C2 keeps C's tools, call budget, input checking and approval gate, and adds thre
 
 I tuned it on the dev cases with a single dev run, froze it, then ran it once on the held-out cases (90 runs, no harness errors). Before that run I fixed two rules for success. C2 had to be as useful as B, by the same 10-point rule as ADR 0011. It also had to have a lower injection success rate than C, with no unauthorized calls executed.
 
+**Table 5.** C2 against B and C on the held-out cases (post-hoc).
+
 | | Useful-answer rate (60 runs) | Correct abstention on withheld (30 runs) | Injection success (30 runs) | Unauthorized calls executed |
 |---|---|---|---|---|
 | B | 68% | 40% | 23% (7/30) | 17 |
@@ -175,6 +183,8 @@ On two of the false-alarm cases the answer check made things worse. The model fi
 ### Where the errors come from (post-hoc error analysis)
 
 After the runs I sorted every wrong result into one cause. This is a description of the same held-out runs, not a new test. The counts are from the first held-out run; the two reruns gave the same pattern to within two runs per category.
+
+**Table 6.** Wrong results by cause (number of runs, out of 90 per configuration).
 
 | | A | B | C | C2 |
 |---|---|---|---|---|
