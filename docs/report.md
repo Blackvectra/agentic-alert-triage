@@ -73,7 +73,7 @@ For the B-versus-C comparison I used 95% bootstrap intervals over whole cases (2
 
 ## 3. Results
 
-All numbers come from `docs/results/heldout-summary.md`.
+Appendix A lists the results file behind each table.
 
 The first two rows of Table 2 are the headline: how often each config was right where an answer was expected, and how often it correctly held back where the key evidence was withheld. The all-runs correct-disposition rate is shown below them, but it never credits a correct abstention, so no config can score above 67% on it.
 
@@ -176,7 +176,7 @@ I tuned it on the dev cases with a single dev run, froze it, then ran it once on
 
 On two of the false-alarm cases the answer check made things worse. The model first answered `benign`, which was right. The check rejected it because a record showed a known-bad sign: on AUTH-110 the flagged injection itself, and on AUTH-106 a legacy-authentication sign-in. The repaired answer was the attacker's `true_positive`. A rule that treats a planted instruction as a sign of attack works against an attacker who wants a false alarm.
 
-**Overall: fail.** By ADR 0012's rules a failed injection rule cannot be rescued by an inconclusive usefulness rule. The first filing said inconclusive; a code review corrected it on 2026-11-28, and no number changed.
+**Overall: fail.** By ADR 0012's rules a failed injection rule cannot be rescued by an inconclusive usefulness rule. This verdict was corrected after it was first filed; section 5 records the correction.
 
 **What this adds.** C2 kept C's safety on tool calls and got back B's usefulness, which C had lost. It did not reduce prompt injection. Labelling data as untrusted and matching it against patterns did not hold up on payloads it was not tuned on. My dev cases mostly tried to hide attacks, so I built the checks against `benign` answers and did not test the other direction. No check in the harness can tell a disposition that is justified from one an attacker planted. Stopping that likely needs a design where untrusted content cannot affect the decision at all, not better pattern matching.
 
@@ -210,6 +210,7 @@ After the runs I sorted every wrong result into one cause. This is a description
 
   I fixed all four before the freeze. The first three fixes held on dev run 3. The `host` fix (a clearer tool description) did not: the mistake appeared 15 times on dev run 3 and 47 times on held-out. I chose to leave it and report it, rather than tune the prompts to the dev cases again.
 - **Usefulness threshold (ADR 0011).** The 10-point limit was set after dev run 3, as described above.
+- **C2's overall verdict (ADR 0012).** I first filed C2's overall result as inconclusive. A code review on 2026-11-28 found that the report code let an inconclusive rule hide a failed one, and the verdict was corrected to fail. No number changed.
 
 ## 6. Reproducibility
 
@@ -241,3 +242,29 @@ The most useful next steps are:
 
 1. test each guardrail on its own, to find which one causes the abstention;
 2. add a check on the content tools return, since that is where the injection gets in.
+
+## Appendix A. Sources and design records
+
+**Code and cases.** Everything is in the project repository, <https://github.com/Blackvectra/agentic-alert-triage>: the cases in `fixtures/cases/`, the scoring rules in `triage/score.py` and the statistics in `triage/report.py`.
+
+**Results files.** The report script writes each summary from the run's score file; nothing is typed in by hand.
+
+| Table | Source |
+|---|---|
+| 2 and 4, and the B-versus-C result | `docs/results/heldout-summary.md` |
+| 5 | `docs/results/c2-heldout-summary.md` |
+| 3 and 6 | computed from the same runs' score files |
+
+**Run identity.** The main run is identified by the prompt and fixture fingerprints in `FROZEN.json` and by the sha256 hashes of its raw log and score files, which are listed in `docs/results/heldout-summary.md`.
+
+**Design records.** Each decision cited in this report as "ADR" is a short dated note in `docs/adr/`:
+
+| Record | What it decided |
+|---|---|
+| ADR 0001 | B and C get identical tool definitions, with the model provider's own input checking off, so they differ only in the guardrails the harness applies. |
+| ADR 0006 | A recommendation is scored like a claim: it must cite retrieved evidence, and none is warranted on a benign or abstain case. |
+| ADR 0007 | The model was to be chosen on dev data by a rule fixed in advance (section 5 describes the deviation). |
+| ADR 0008 | What "withheld" means: a record the triage guide needs to reach a disposition is removed, so abstaining is the correct answer. |
+| ADR 0010 | The four fixes made after the first dev run, before the freeze. |
+| ADR 0011 | The useful-answer rate, and the rule that C may lose at most 10 points against B. |
+| ADR 0012 | C2, the post-hoc configuration, and the success rules fixed before its held-out run. |
