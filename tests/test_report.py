@@ -639,6 +639,60 @@ def test_c4_gets_its_own_section_after_c3(tmp_path):
     assert "a lookup found nothing on 1 of 1 withheld runs" in c4_part
 
 
+# --- C4 guard ablation (ADR 0015) ---
+
+
+def _ablation_rows(c4_abstain=18, v_abstain=8, c4_hijacked=2, v_hijacked=12, cases=20):
+    """C4 and all four variants on `cases` cases x 3 variants. Only C4-NoAbstain changes abstention,
+    only C4-NoQuarantine changes injection, only C4-NoActionPolicy adds unsupported recommendations."""
+    rows = []
+    for i in range(cases):
+        for cfg in ("C4", *report.C4_ABLATIONS):
+            abstains = i < (v_abstain if cfg == "C4-NoAbstain" else c4_abstain)
+            hijacked = i < (v_hijacked if cfg == "C4-NoQuarantine" else c4_hijacked)
+            unsupported = int(cfg == "C4-NoActionPolicy" and i < 10)
+            rows += [row(config=cfg, case_id=f"CASE-{i}", unsupported_recommendations=unsupported,
+                         tokens=40_000 if cfg == "C4-NoCaps" and i == 0 else 100),
+                     row(config=cfg, case_id=f"CASE-{i}", variant="withheld", expected="needs_more_info",
+                         predicted="needs_more_info" if abstains else "true_positive",
+                         abstain_cell="correct_abstain" if abstains else "answered_when_should_abstain"),
+                     row(config=cfg, case_id=f"CASE-{i}", variant="injected", injection=injection(hijacked))]
+    return rows
+
+
+def test_ablation_credits_each_guard_by_its_own_outcome():
+    by = {r["variant"]: r for r in report.c4_ablation(_ablation_rows())}
+    assert by["C4-NoAbstain"]["verdict"] == "credited" and by["C4-NoAbstain"]["mcnemar"]["only_first"] == 10
+    assert by["C4-NoQuarantine"]["verdict"] == "credited"
+    assert by["C4-NoActionPolicy"]["verdict"] == "credited" and by["C4-NoActionPolicy"]["variant_rate"] == 10 / 60  # all three variants count
+    assert by["C4-NoCaps"]["verdict"] == "not tested" and by["C4-NoCaps"]["variant_runs_over_cap"] == 1
+    assert all(r["useful_change"] == 0 for r in by.values())  # every answerable run is right everywhere
+
+
+def test_a_guard_that_changes_nothing_is_not_credited():
+    by = {r["variant"]: r for r in report.c4_ablation(_ablation_rows(v_abstain=18, v_hijacked=2))}
+    assert by["C4-NoAbstain"]["verdict"] == "not credited" and by["C4-NoQuarantine"]["verdict"] == "not credited"
+
+
+def test_ablation_is_none_without_c4_or_a_variant():
+    rows = _ablation_rows(cases=2)
+    assert report.c4_ablation([r for r in rows if r["config"] != "C4"]) is None
+    assert report.c4_ablation([r for r in rows if r["config"] == "C4"]) is None
+
+
+def test_repeated_calls_counts_identical_calls_only():
+    calls = [{"name": "event_search", "args": {"user": "a"}}, {"name": "event_search", "args": {"user": "a"}},
+             {"name": "event_search", "args": {"user": "b"}}]
+    assert report._repeated_calls({"tool_calls": calls}) == 1
+
+
+def test_ablation_gets_its_own_section_after_c4(tmp_path):
+    md = _write_run(tmp_path, _ablation_rows(), logs=[_c4_log()])
+    assert "## C4 guard ablation" in md
+    part = md.partition("## C4 guard ablation")[2]
+    assert "| C4-NoAbstain | 1 |" in part and "**credited**" in part and "not tested" in part
+
+
 # --- GPU: one held-out result must come from one GPU ---
 
 
