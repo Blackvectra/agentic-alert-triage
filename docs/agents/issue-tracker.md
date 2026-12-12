@@ -55,10 +55,13 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 
 - **Create**: `gh api repos/Blackvectra/agentic-alert-triage/issues -f title="..." -f body="..."`
 - **Read**: `gh api repos/Blackvectra/agentic-alert-triage/issues/<n>` (comments: `.../issues/<n>/comments`)
-- **List**: `gh api 'repos/Blackvectra/agentic-alert-triage/issues?state=open&labels=<label>'`
+- **Check the repo**: `gh api repos/Blackvectra/agentic-alert-triage --jq .full_name`
+- **List**: `gh api --paginate 'repos/Blackvectra/agentic-alert-triage/issues?state=open&labels=<label>&per_page=100' --jq '.[] | select(.pull_request | not)'`. The filter matters: this endpoint also returns pull requests, and without `--paginate` it stops at one page.
 - **Comment**: `gh api repos/Blackvectra/agentic-alert-triage/issues/<n>/comments -f body="..."`
 - **Add label**: `gh api repos/Blackvectra/agentic-alert-triage/issues/<n>/labels -f 'labels[]=<label>'`
-- **Remove label**: `gh api -X DELETE repos/Blackvectra/agentic-alert-triage/issues/<n>/labels/<label>`
-- **Close**: `gh api -X PATCH repos/Blackvectra/agentic-alert-triage/issues/<n> -f state=closed`
+- **Remove label**: `gh api -X DELETE repos/Blackvectra/agentic-alert-triage/issues/<n>/labels/<label>`. URL-encode a label that contains `:` or a space (`bug:triage` becomes `bug%3Atriage`); the five default labels need no encoding.
+- **Create a label**: `gh api repos/Blackvectra/agentic-alert-triage/labels -f name="<label>" -f color="<6 hex digits>" -f description="..."`
+- **Claim (assign)**: `gh api repos/Blackvectra/agentic-alert-triage/issues/<n>/assignees -f 'assignees[]=<login>'`. `@me` does not work here; get the login with `gh api user --jq .login`.
+- **Close**: post the explanation with **Comment** first, then `gh api -X PATCH repos/Blackvectra/agentic-alert-triage/issues/<n> -f state=closed`
 
 On your own machine the `gh issue` commands above work as written.
