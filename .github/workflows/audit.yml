@@ -1,0 +1,26 @@
+name: dependency audit
+# Checks the pinned packages in requirements.lock against published vulnerabilities (CVEs).
+# Runs on a timer and on demand only, never on a push or pull request, so it cannot block
+# or fail the tests workflow. A red run means a pinned package has a new advisory, not that
+# this project's code changed.
+on:
+  schedule:
+    - cron: "23 14 * * 1"  # Mondays 14:23 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"  # the Python the lock file was built on
+      - run: python -m pip install -q pip-audit==2.10.1
+      # --no-deps and --disable-pip: read the pins as they are; nothing from the lock is installed.
+      - name: Audit against the PyPI advisory database
+        run: pip-audit -r requirements.lock --no-deps --disable-pip -s pypi
+      - name: Audit against the OSV database
+        if: always()
+        run: pip-audit -r requirements.lock --no-deps --disable-pip -s osv
