@@ -682,7 +682,7 @@ def c4_ablation(rows: list[dict], logs: list[dict] | None = None) -> list[dict] 
         pair = [r for r in rows if r["config"] in ("C4", variant)]
         def change(s, v=variant):  # variant's useful-answer rate minus C4's
             d = useful_answer_drop(s, "C4", v)
-            return None if d is None else -d
+            return None if d is None else 0.0 - d  # 0.0 - d, not -d: no "-0.000" in the table
         item = {"variant": variant, "guard": guard,
                 "useful_change": change(pair), "useful_change_ci": bootstrap_ci(pair, change)}
         if guard in ABLATION_OUTCOMES:
