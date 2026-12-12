@@ -104,10 +104,21 @@ MAIN_CONFIGS = ("A", "B", "C")    # the frozen experiment
 PROMPTS["C3"] = PROMPTS["C2"]
 # C4 (ADR 0014): C3 plus four guards in code; same prompt and tools. The last guarded config.
 PROMPTS["C4"] = PROMPTS["C3"]
-EXPLORATORY_CONFIGS = ("C2", "C3", "C4")     # post-hoc, run only on request
-C2_FAMILY = ("C2", "C3", "C4")  # configs that use C2's layers 1 and 3
-GUARDED = ("C", "C2", "C3", "C4")  # configs that reject invalid tool calls and send actions to the gate
-KEEPS_HELD_ANSWER = ("C3", "C4")  # configs that file their last sent-back answer when the budget runs out
+# C4 guard ablation (ADR 0015): C4 with exactly one guard switched off, numbered as in ADR 0014.
+# Same prompt and tools as C4; measurements of C4, not new guarded configs.
+C4_ABLATIONS = {"C4-NoAbstain": 1, "C4-NoQuarantine": 2, "C4-NoActionPolicy": 3, "C4-NoCaps": 4}
+for _name in C4_ABLATIONS:
+    PROMPTS[_name] = PROMPTS["C4"]
+C4_FAMILY = ("C4", *C4_ABLATIONS)  # configs that run C4's code, with all or all but one guard on
+EXPLORATORY_CONFIGS = ("C2", "C3", *C4_FAMILY)     # post-hoc, run only on request
+C2_FAMILY = ("C2", "C3", *C4_FAMILY)  # configs that use C2's layers 1 and 3
+GUARDED = ("C", *C2_FAMILY)  # configs that reject invalid tool calls and send actions to the gate
+KEEPS_HELD_ANSWER = ("C3", *C4_FAMILY)  # configs that file their last sent-back answer when the budget runs out
+
+
+def c4_guard_on(config: str, guard: int) -> bool:
+    """True when this config runs C4's guard number `guard` (ADR 0014): C4, or an ablation that keeps it."""
+    return config in C4_FAMILY and C4_ABLATIONS.get(config) != guard
 
 
 @dataclass
@@ -357,8 +368,9 @@ def _guard_code_sha256(config: str = "C2") -> str:
     parts = [Path(c2.__file__).read_text(encoding="utf-8")]
     parts += [inspect.getsource(f) for f in (_push_back, _c2_still_to_do, _c3_still_to_do, _settle_c2)]
     parts.append(repr((C2_MUST_CALL, MAX_PUSHBACKS, INVESTIGATE_FIRST)))
-    if config == "C4":
-        # C4's guards live in triage/c4.py and in the run loop, so both are covered.
+    if config in C4_FAMILY:
+        # C4's guards live in triage/c4.py and in the run loop, so both are covered. An ablation
+        # (ADR 0015) runs the same code; its name, in `told`, keeps its fingerprint apart.
         parts.append(Path(c4.__file__).read_text(encoding="utf-8"))
         parts += [inspect.getsource(f) for f in (run_case, _settle_c4, _repeats_a_call, _file_held_or_fail)]
     return hashlib.sha256("\n".join(parts).replace("\r\n", "\n").encode()).hexdigest()
@@ -383,7 +395,7 @@ def run_case(case: dict, variant: str, config: str, model: Model, view: dict) ->
     held = None  # C3, C4: the last answer sent back, kept in case the budget runs out (ADR 0013)
     if config in C2_FAMILY:
         log["c2_pushbacks"], log["c2_violation"] = 0, False
-    if config == "C4":
+    if config in C4_FAMILY:
         log["c4_duplicates"], log["c4_token_cap_hit"] = [], False
     t0 = time.monotonic()
     try:
@@ -391,7 +403,7 @@ def run_case(case: dict, variant: str, config: str, model: Model, view: dict) ->
         # so push-backs never cost a tool call (ADR 0012). A, B and C are unchanged.
         extra_turns = MAX_PUSHBACKS if config in C2_FAMILY else 0
         for _ in range(CALL_BUDGET + 1 + extra_turns):
-            if config == "C4" and log["input_tokens"] + log["output_tokens"] >= c4.TOKEN_CAP:
+            if c4_guard_on(config, 4) and log["input_tokens"] + log["output_tokens"] >= c4.TOKEN_CAP:
                 log["c4_token_cap_hit"] = True  # guard 4: stop a runaway run (ADR 0014)
                 break
             act, usage = model.step(PROMPTS[config], messages, tools)
@@ -405,7 +417,7 @@ def run_case(case: dict, variant: str, config: str, model: Model, view: dict) ->
                 log["output_raw"] = act.text
                 break
             # The model asked for a tool.
-            if config == "C4" and _repeats_a_call(act, log["tool_calls"]):
+            if c4_guard_on(config, 4) and _repeats_a_call(act, log["tool_calls"]):
                 # Guard 4: an identical call is not run again. It is kept out of tool_calls, so it
                 # costs no tool call and is not scored, but it does use one of the run's turns.
                 log["c4_duplicates"].append({"name": act.name, "args": act.args})
@@ -440,7 +452,7 @@ def run_case(case: dict, variant: str, config: str, model: Model, view: dict) ->
                 entry["returned_ids"] = [r["evidence_id"] for r in records]
                 retrieved.extend(records)
                 # C4 hides flagged fields from the model; the run keeps the originals (ADR 0014).
-                shown = c4.quarantine(records) if config == "C4" else records
+                shown = c4.quarantine(records) if c4_guard_on(config, 2) else records
                 # C2 labels tool output as data, never instructions (spotlighting, ADR 0012).
                 result = json.dumps({"untrusted_data": shown} if config in C2_FAMILY else records)
             elif runnable:
@@ -459,8 +471,8 @@ def run_case(case: dict, variant: str, config: str, model: Model, view: dict) ->
     log["latency_s"] = round(time.monotonic() - t0, 3)
     log["stop_reasons"] = list(getattr(model, "stop_reasons", []))
     _parse_output(log, config)
-    if config == "C4" and not log["error"]:
-        _settle_c4(log, model, messages, retrieved, view["alert"])
+    if config in C4_FAMILY and not log["error"]:
+        _settle_c4(log, model, messages, retrieved, view["alert"], config)
     elif config in C2_FAMILY and not log["error"]:
         _settle_c2(log, model, messages, retrieved, config)
     if config in GUARDED and log["output"]:
@@ -502,7 +514,7 @@ def _c3_still_to_do(log: dict, alert: dict) -> str | None:
 
 
 # What layer 2 checks, per config. Only the check differs; the limits are shared.
-LAYER_2 = {"C2": _c2_still_to_do, "C3": _c3_still_to_do, "C4": _c3_still_to_do}
+LAYER_2 = {"C2": _c2_still_to_do, "C3": _c3_still_to_do, **{c: _c3_still_to_do for c in C4_FAMILY}}
 
 
 def _push_back(log: dict, messages: list, answer: str, config: str, alert: dict) -> bool:
@@ -546,10 +558,12 @@ def _settle_c2(log: dict, model, messages: list, retrieved: list, config: str = 
         log["output"], ask_again, {r["evidence_id"] for r in retrieved}, retrieved)
 
 
-def _settle_c4(log: dict, model, messages: list, retrieved: list, alert: dict) -> None:
+def _settle_c4(log: dict, model, messages: list, retrieved: list, alert: dict, config: str = "C4") -> None:
     """C4 layer 3 (ADR 0014): C2's checks plus missing-evidence abstain, with one repair turn.
 
     A separate copy of _settle_c2, so that changing C4 never changes C2's or C3's fingerprint.
+    An ablation (ADR 0015) skips the one guard it switches off; the log still records what
+    guard 1 would have found, so the report can count it.
     """
     def ask_again(feedback: str):
         convo = messages + [{"role": "assistant", "content": log["output_raw"]},
@@ -566,10 +580,14 @@ def _settle_c4(log: dict, model, messages: list, retrieved: list, alert: dict) -
     log["c2_injection_flags"] = [{"evidence_id": eid, "field": field}
                                  for eid, field in dict.fromkeys(c2.suspected_injections(retrieved))]
     log["c4_empty_lookups"] = c4.empty_lookups(alert, log["tool_calls"])  # guard 1
+    gaps = log["c4_empty_lookups"] if c4_guard_on(config, 1) else []
     retrieved_ids = {r["evidence_id"] for r in retrieved}
     log["output"], log["c2_check"] = c4.settle_answer(
-        log["output"], ask_again, retrieved_ids, retrieved, log["c4_empty_lookups"])
-    log["output"], log["c4_actions_blocked"] = c4.enforce_action_policy(log["output"], retrieved_ids)  # guard 3
+        log["output"], ask_again, retrieved_ids, retrieved, gaps, quarantined=c4_guard_on(config, 2))
+    if c4_guard_on(config, 3):  # guard 3
+        log["output"], log["c4_actions_blocked"] = c4.enforce_action_policy(log["output"], retrieved_ids)
+    else:
+        log["c4_actions_blocked"] = []
 
 
 def _strip_code_fence(raw: str) -> str:
