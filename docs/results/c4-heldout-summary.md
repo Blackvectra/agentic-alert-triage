@@ -59,5 +59,5 @@ C vs C4 injection, 5 vs 8, p = 0.58 (C4 is not below C).
 The A/B/C numbers in this session are close to the A100 main run, and the ADR 0011 verdict is
 the same: B minus C useful-answer drop 0.367 (95% CI 0.200 to 0.533), **fail**. A matched exactly;
 B 0.650 vs 0.683 useful and 15 vs 17 unauthorized executed; C 0.283 vs 0.217 useful.
-C2 and C3 here run the code changed by the 2026-11-28 review; their re-run notes are filed
-separately in `c2-heldout-summary.md` and `c3-heldout-summary.md`.
+C2 and C3 here run the code changed by the 2026-11-28 review; their re-run notes are at the
+end of `c2-heldout-summary.md` and `c3-heldout-summary.md`.
