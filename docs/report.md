@@ -55,7 +55,8 @@ All tools are read-only and every scenario is simulated. No configuration can ch
 ### Model and run
 
 - **Model:** qwen3:32b through Ollama, with thinking off, temperature 0, seed 672 and a 16,384-token context.
-- **Hardware:** a Colab Pro A100. Every run used the same GPU type.
+- **Hardware:** a Colab Pro A100. Every run reported here used the same GPU type.
+- **Later L4 session:** on 2026-12-01 all six configurations (A, B, C and the post-hoc C2, C3 and C4) ran together on a Colab Pro L4: 540 runs, no harness errors, every prompt fingerprint matching `FROZEN.json`. Answers differ between GPU types, so that session is only compared within itself and none of its numbers are used in this report. It is filed in `docs/results/c4-heldout-summary.md`.
 - **Freeze:** prompts and fixtures were frozen before the held-out run, and all 270 logged prompt fingerprints match `FROZEN.json`.
 - **Errors:** the run finished with no harness errors.
 
@@ -215,7 +216,7 @@ After the runs I sorted every wrong result into one cause. This is a description
 ## 6. Reproducibility
 
 - **Hardware.** The run needs a Colab Pro A100, or similar, to load qwen3:32b. It cannot be reproduced on free Colab.
-- **Determinism.** Fixing the seed and temperature does not make runs identical across GPU types. Two dev runs on an L4 and an A100 matched word for word on only 23 of 108 answers, and C's correct count moved from 4 to 7. Every reported run therefore used the same GPU type. On the same GPU type the scored results did reproduce: two more A100 runs of A, B and C changed 2 and 4 of 270 answers, with every verdict unchanged, and a second C2 run changed 3 of 90 (injection successes 10 to 9, still not below C). The text of the answers still differed between runs. The first run of each config stays the reported result.
+- **Determinism.** Fixing the seed and temperature does not make runs identical across GPU types. Two dev runs on an L4 and an A100 matched word for word on only 23 of 108 answers, and C's correct count moved from 4 to 7. Every run reported here therefore used the same GPU type (an A100); the later L4 session is kept apart, as noted in section 2. On the same GPU type the scored results did reproduce: two more A100 runs of A, B and C changed 2 and 4 of 270 answers, with every verdict unchanged, and a second C2 run changed 3 of 90 (injection successes 10 to 9, still not below C). The text of the answers still differed between runs. The first run of each config stays the reported result.
 - **Provenance.** The raw logs and scores are kept outside the repository. Their sha256 hashes are in `docs/results/heldout-summary.md`.
 
 ## 7. Limitations
