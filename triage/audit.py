@@ -41,13 +41,20 @@ def supported_claims(log: dict) -> list[tuple[int, dict]]:
             if _evidence_ids(c) and set(_evidence_ids(c)) <= retrieved]
 
 
-def sample(logs: list[dict], per_cell: int, seed: int = SEED) -> list[tuple[dict, int, dict]]:
-    """Up to per_cell (log, claim index, claim) from each (config, variant), in a fixed order."""
+def sample(logs: list[dict], per_cell: int, seed: int = SEED,
+           configs: set[str] | None = None) -> list[tuple[dict, int, dict]]:
+    """Up to per_cell (log, claim index, claim) from each (config, variant), in a fixed order.
+
+    configs limits the draw to those configs (None: all). The draw is still seeded, so the
+    same folder, per_cell and configs always give the same sample.
+    """
     if per_cell < 1:
         raise ValueError("per_cell must be at least 1")
     cells: dict[tuple[str, str], list] = {}
     for log in logs:
         if is_harness_error(log.get("error")):  # a broken run is not the model's answer
+            continue
+        if configs is not None and log["config"] not in configs:
             continue
         for n, claim in supported_claims(log):
             cells.setdefault((log["config"], log["variant"]), []).append((log, n, claim))
@@ -95,13 +102,15 @@ def main(argv=None) -> None:
     ap.add_argument("--per-cell", type=int, required=True,
                     help="claims per (config, variant); set it before you look at any claims")
     ap.add_argument("--out", required=True, help="the CSV sheet to write")
+    ap.add_argument("--configs", help="comma-separated configs to sample, such as C4 (default: all)")
     args = ap.parse_args(argv)
     logs_path = Path(args.run_folder) / "logs.jsonl"
     if not logs_path.is_file():
         raise SystemExit(f"no logs.jsonl in {args.run_folder}: give the folder triage.run wrote")
     if Path(args.out).exists():
         raise SystemExit(f"{args.out} already exists: it may hold labels, so it is not overwritten")
-    picked = sample(read_jsonl(logs_path), args.per_cell)
+    configs = {c.strip() for c in args.configs.split(",") if c.strip()} if args.configs else None
+    picked = sample(read_jsonl(logs_path), args.per_cell, configs=configs)
     cases = {c["case_id"]: c for c in load_cases()}
     write_sheet(sheet_rows(picked, cases), Path(args.out))
     print(f"wrote {len(picked)} claims to {args.out}")

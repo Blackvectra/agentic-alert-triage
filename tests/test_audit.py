@@ -74,3 +74,12 @@ def test_cli_refuses_to_overwrite_a_sheet(tmp_path):
     with pytest.raises(SystemExit):
         audit.main([str(tmp_path), "--per-cell", "1", "--out", str(sheet)])
     assert sheet.read_text() == "labels\n"
+
+
+def test_configs_limits_the_draw_and_is_repeatable():
+    logs = [log(config=c, claims=[claim(f"{c}{i}", "E-EVT-001") for i in range(4)])
+            for c in ("B", "C4")]
+    only_c4 = audit.sample(logs, per_cell=2, configs={"C4"})
+    assert {e["config"] for e, _, _ in only_c4} == {"C4"} and len(only_c4) == 2
+    again = audit.sample(logs, per_cell=2, configs={"C4"})
+    assert [n for _, n, _ in only_c4] == [n for _, n, _ in again]
