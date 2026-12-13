@@ -717,7 +717,7 @@ def _ablation_markdown(rows: list[dict], logs: list[dict]) -> list[str]:
     md = ["\n## C4 guard ablation (post-hoc, exploratory; ADR 0015)\n",
           "Each variant is C4 with one guard switched off, run in the same session as C4. A guard is "
           "credited when C4 does better than the variant on the guard's target outcome and the paired "
-          "exact McNemar test gives p < 0.05. Four comparisons, no multiple-comparison correction. "
+          "exact McNemar test gives p < 0.05. Three tests (the caps are descriptive), no multiple-comparison correction. "
           "The held-out cases were already used for C2, C3 and C4, so these results are exploratory.\n",
           "| Variant | Guard off | Target outcome | C4 | Variant | McNemar (only C4 / only variant), p | Guard | "
           "Useful-answer change vs C4 (95% CI) |",

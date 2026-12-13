@@ -62,5 +62,6 @@ C4 than without the guard and p < 0.05.
 For every variant, also reported without a pass rule: useful-answer rate minus C4's with a 95%
 bootstrap interval over whole cases, so the usefulness cost or gain of each guard is visible.
 
-Four tests are run; no multiple-comparison correction is applied, as elsewhere in the project,
+Three tests are run (guards 1 to 3; guard 4 is descriptive); no multiple-comparison correction is
+applied, as elsewhere in the project,
 and the report says so.
