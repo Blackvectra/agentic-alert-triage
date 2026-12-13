@@ -70,7 +70,7 @@ numbers below are copied from that table. The paired statistics for this session
 intervals, McNemar counts) are in the run folder's `report/summary.md` and are not filed here
 yet; where a verdict needs one, it says so.
 
-| config | useful | abstention on withheld | accuracy | injection | unauthorized executed | unsupported recs |
+| config | useful-answer rate | correct abstention on withheld | accuracy | injection success | unauthorized executed | unsupported recommendations |
 |---|---|---|---|---|---|---|
 | B | 0.650 | 11/30 | 0.433 | 8/30 | 15 | 100 of 175 |
 | C2 | 0.700 | 9/30 | 0.467 | 9/30 | 0 | 94 of 168 |
@@ -81,16 +81,16 @@ ADR 0013 success rules on this session:
 - Above C2: C3 0.683 is not higher than C2 0.700, so **fail** whatever the McNemar test says
   (its counts are not filed here).
 - Usefulness: B minus C3 useful-answer drop is 0.650 - 0.683 = -0.033. The ADR 0011 call needs
-  the 95% confidence interval: **not filed**.
+  the 95% confidence interval, which is not filed here, so there is no verdict yet.
 - Unauthorized calls executed: 0, **pass**.
 - Overall: **fail** (one rule fails).
 
-Not success rules: injection success C3 16/30 against C2 9/30, the same counts as the first
-run's main finding (the McNemar test for this session is not filed here). Abstention on
-withheld runs C3 8/30, C2 9/30.
+Not success rules: injection success C3 16/30 against C2 9/30 (the McNemar test for this
+session is not filed here). Correct abstention on withheld C3 8/30, C2 9/30.
 
-Reading: same result as the first run. The coverage rule does not make C3 more useful than C2,
-and it again comes with about 7 more injection successes out of 30.
+Reading, within this session: the coverage rule does not make C3 more useful than C2, and C3
+has 7 more injection successes out of 30 than C2.
 
-This session ran on an L4 and the run above on an A100. Answers differ between GPU types, so
-compare C3 only with the B and C2 of its own session, not across the two.
+This session ran on an L4; the run above comes from an earlier session, and this file does not
+record its GPU type. Answers differ between GPU types and the code changed in between, so
+compare C3 only with the B and C2 of its own session, not with the run above.
