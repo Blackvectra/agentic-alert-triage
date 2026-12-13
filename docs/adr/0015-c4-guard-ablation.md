@@ -65,3 +65,11 @@ bootstrap interval over whole cases, so the usefulness cost or gain of each guar
 Three tests are run (guards 1 to 3; guard 4 is descriptive); no multiple-comparison correction is
 applied, as elsewhere in the project,
 and the report says so.
+
+## Change, 2026-12-12
+
+The session runs on an **A100**, not the L4 named above. The user made this change before the first
+ablation run (an A100 was available, and the run is faster on it). Nothing else changes: C4 is still
+re-run in the same session and compared only with that session's variants. The comparison of the
+re-run C4 with the filed L4 C4 result now also crosses GPU types, so it describes drift, not a test.
+The GPU each run recorded is checked when the results are filed.
