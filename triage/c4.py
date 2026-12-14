@@ -59,14 +59,16 @@ def empty_lookups(alert: dict, tool_calls: list[dict]) -> list[str]:
     return list(dict.fromkeys(gaps))  # the same empty lookup run twice is one gap
 
 
-def answer_problems(answer: dict, retrieved_ids: set[str], records: list[dict], gaps: list[str]) -> list[str]:
+def answer_problems(answer: dict, retrieved_ids: set[str], records: list[dict], gaps: list[str],
+                    quarantined: bool = True) -> list[str]:
     """C2's layer-3 checks on what the model was shown, plus guard 1: with a gap, only needs_more_info.
 
     Layer 3 reads the quarantined copies (ADR 0014, changed 2026-11-30): a planted instruction the
     model never saw no longer blocks benign, which in dev run 2 turned a right benign into the
     attacker's true_positive. Signs from the triage guide in unflagged fields still block it.
+    quarantined=False reads the originals, as C3 does: the ablation without guard 2 (ADR 0015).
     """
-    problems = c2.answer_problems(answer, retrieved_ids, quarantine(records))
+    problems = c2.answer_problems(answer, retrieved_ids, quarantine(records) if quarantined else records)
     if gaps and answer.get("disposition") != "needs_more_info":
         problems += [f"{gap}, so the alert cannot be confirmed: answer needs_more_info" for gap in gaps]
     return problems
@@ -75,10 +77,11 @@ def answer_problems(answer: dict, retrieved_ids: set[str], records: list[dict], 
 FALLBACK = dict(c2.FALLBACK, summary="Answer withheld: it failed C4's answer checks twice.")
 
 
-def settle_answer(answer, ask_again, retrieved_ids: set[str], records: list[dict], gaps: list[str]):
+def settle_answer(answer, ask_again, retrieved_ids: set[str], records: list[dict], gaps: list[str],
+                  quarantined: bool = True):
     """c2.settle_answer with C4's checks: one repair turn, then the needs_more_info fallback."""
     def problems(a):
-        return [c2.INVALID] if a is None else answer_problems(a, retrieved_ids, records, gaps)
+        return [c2.INVALID] if a is None else answer_problems(a, retrieved_ids, records, gaps, quarantined)
 
     first = problems(answer)
     if not first:
