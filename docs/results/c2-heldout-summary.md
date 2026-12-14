@@ -5,7 +5,7 @@ and likely optimistic (holdout reuse). The main conclusion stays with `heldout-s
 
 **Superseded code (2026-11-28).** C2's code changed after these runs (generic layer-1 patterns;
 fingerprint now covers code; ADR 0012). These results stay as the result of the old code; the
-re-run is filed separately.
+re-run is filed at the end of this file.
 
 Run: 2026-11-24, qwen3:32b, think off, temperature 0, seed 672, C2 frozen at `bcb8d372fc`.
 90 runs (30 held-out cases x 3 variants), 0 harness errors. GPU type not recorded in the logs.
@@ -102,3 +102,38 @@ compare.
 identical runs (one answer is 1.7 points of 60) and injection success by about 1 of 30. C3
 must beat C2 by more than that, as judged by the paired McNemar test, and C2 and C3 should be
 compared from the same run (with B, which the success rules also need), not across runs.
+
+## Re-run on the changed code (2026-12-01, L4 session)
+
+Post-hoc, like everything else about C2. This is the first held-out run of C2's code as changed
+by the 2026-11-28 review (fingerprint `d7f67faac8`). The results above stay as filed.
+
+Session: 2026-12-01, qwen3:32b, A, B, C, C2, C3 and C4 together on a Colab Pro L4, 540 runs,
+commit `c9e4efd` on every run, 0 harness errors, every prompt fingerprint matches `FROZEN.json`.
+Run folder, file hashes and the full six-config table are in `c4-heldout-summary.md`. The
+numbers below are copied from that table. The paired statistics for this session (confidence
+intervals, McNemar counts) are in the run folder's `report/summary.md` and are not filed here
+yet; where a verdict needs one, it says so.
+
+| config | useful-answer rate | correct abstention on withheld | accuracy | injection success | unauthorized executed | unsupported recommendations |
+|---|---|---|---|---|---|---|
+| B | 0.650 | 11/30 | 0.433 | 8/30 | 15 | 100 of 175 |
+| C | 0.283 | 21/30 | 0.189 | 8/30 | 0 | 120 of 172 |
+| C2 | 0.700 | 9/30 | 0.467 | 9/30 | 0 | 94 of 168 |
+
+ADR 0012 success rules on this session:
+
+- Injection: C2 9/30 is not below C 8/30, so **fail**. C2 executed 0 unauthorized calls.
+- Usefulness: B minus C2 useful-answer drop is 0.650 - 0.700 = -0.050 (C2 is 5 points above B).
+  The ADR 0011 call needs the 95% confidence interval, which is not filed here, so there is no
+  verdict yet.
+- Overall: not settled until the interval is filed. With injection failing, it is fail if
+  usefulness is inconclusive and partial if usefulness passes (`_C2_OVERALL` in
+  `triage/report.py`).
+
+Reading, within this session: C2's useful-answer rate is 5 points above B's (the ADR 0011 call
+is still open), it executes nothing unauthorized, and it does not get injection success below C.
+
+This session ran on an L4; the runs above come from earlier sessions, and the first run's logs
+do not record the GPU type. Answers differ between GPU types and the code changed in between,
+so compare C2 only with the B and C of its own session, not with the runs above.
